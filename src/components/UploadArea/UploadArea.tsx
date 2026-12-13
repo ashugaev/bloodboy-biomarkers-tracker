@@ -27,6 +27,7 @@ import { getCurrentUserId } from '@/db/models/user'
 import { useVerifiedConversions } from '@/db/models/verifiedConversion'
 import { useExtractBiomarkers } from '@/openai'
 import { ExtractionResult } from '@/openai/openai.biomarkers'
+import { getApiKeyBlock } from '@/openai/openai.client'
 import { captureEvent } from '@/utils'
 import { getUnitType } from '@/utils/ucum/unitType'
 
@@ -122,8 +123,13 @@ export const UploadArea = () => {
 
                 data.onSuccess?.({ success: true })
             } catch (error) {
-                console.error('PDF parsing error:', error)
                 data.onError?.(error as Error)
+                if (getApiKeyBlock(error)) {
+                    const pending = uploadQueueRef.current.splice(0)
+                    pending.forEach(request => request.onError?.(error as Error))
+                } else {
+                    console.error('PDF parsing error:', error)
+                }
             } finally {
                 setUploadStage(null)
                 setCurrentPage(0)
@@ -207,10 +213,20 @@ export const UploadArea = () => {
             failedPagesCount: failedPageIndices.length,
         })
 
-        const fileHash = await sha256Hex(currentArrayBufferRef.current)
-        await performExtraction(currentFileRef.current, currentArrayBufferRef.current, fileHash, failedPageIndices)
-
-        setRetrying(false)
+        try {
+            const fileHash = await sha256Hex(currentArrayBufferRef.current)
+            await performExtraction(currentFileRef.current, currentArrayBufferRef.current, fileHash, failedPageIndices)
+        } catch (error) {
+            if (!getApiKeyBlock(error)) {
+                console.error('Retry extraction error:', error)
+                void message.error('Failed to retry extraction')
+            }
+        } finally {
+            setRetrying(false)
+            setUploadStage(null)
+            setCurrentPage(0)
+            setTotalPages(0)
+        }
     }
 
     const handleCancelRetry = () => {

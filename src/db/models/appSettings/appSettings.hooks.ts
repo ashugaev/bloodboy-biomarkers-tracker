@@ -7,5 +7,6 @@ export const {
     useItem: useAppSettingsById,
     addItem: addAppSettings,
     updateItem: updateAppSettings,
+    modifyItem: modifyAppSettings,
     removeItem: deleteAppSettings,
 } = createModelHooks(db.appSettings)

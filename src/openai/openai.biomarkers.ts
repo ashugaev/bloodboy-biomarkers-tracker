@@ -9,7 +9,7 @@ import { Range } from '@/db/types'
 import { isAmbiguousUcumCode } from '@/utils/ucum'
 import { getUnitType } from '@/utils/ucum/unitType'
 
-import { useOpenAI } from './openai.client'
+import { EXTRACTION_MODEL, useOpenAI } from './openai.client'
 
 export interface ExtractedBiomarker {
     id?: string
@@ -222,7 +222,7 @@ General Rules:
 - Return only valid JSON, no additional text`
 
 export const useExtractBiomarkers = () => {
-    const { client, hasApiKey, loading } = useOpenAI()
+    const { client, hasApiKey, apiKeyBlock, loading } = useOpenAI()
     const { data: configs } = useBiomarkerConfigs()
     const { data: units } = useUnits()
 
@@ -276,10 +276,9 @@ export const useExtractBiomarkers = () => {
         }
 
         const completion = await client.chat.completions.create({
-            model: model ?? 'gpt-5.4',
+            model: model ?? EXTRACTION_MODEL,
             messages: messages as never,
             reasoning_effort: 'low',
-            temperature: 1,
             response_format: { type: 'json_object' },
             stream: false,
         }) as ChatCompletion
@@ -294,6 +293,7 @@ export const useExtractBiomarkers = () => {
     return {
         extractBiomarkers,
         hasApiKey,
+        apiKeyBlock,
         loading,
     }
 }
