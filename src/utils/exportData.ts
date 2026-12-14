@@ -97,6 +97,7 @@ const sanitizeAppSettingsForBackup = (settings: Record<string, unknown>, exporte
     return {
         ...settings,
         openaiApiKey: '',
+        openaiApiKeyBlock: undefined,
         lastExportedAt: exportedAt,
         googleDriveBackup,
     } as AppSettings

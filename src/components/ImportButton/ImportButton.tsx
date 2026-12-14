@@ -4,6 +4,7 @@ import {
     DeleteOutlined,
     DisconnectOutlined,
     DownloadOutlined,
+    KeyOutlined,
     MenuOutlined,
     ReloadOutlined,
     UploadOutlined,
@@ -12,8 +13,9 @@ import {
 import { Button, Checkbox, Dropdown, Modal, MenuProps, Tooltip, message } from 'antd'
 import { usePostHog } from 'posthog-js/react'
 
+import { ApiKeyInput } from '@/components/ApiKeyInput'
 import { config } from '@/config'
-import { COLORS, DB_NAME, PRESERVED_OPENAI_TOKEN_KEY } from '@/constants'
+import { COLORS, DB_NAME, PRESERVED_OPENAI_TOKEN_BLOCK_KEY, PRESERVED_OPENAI_TOKEN_KEY } from '@/constants'
 import { useExportStatus } from '@/db'
 import { useAppSettings } from '@/db/models/appSettings'
 import { useBiomarkerConfigs } from '@/db/models/biomarkerConfig'
@@ -41,6 +43,7 @@ export const ImportButton = (props: ImportButtonProps) => {
     const { className, onlyApproved = true } = props
     const posthog = usePostHog()
     const fileInputRef = useRef<HTMLInputElement>(null)
+    const [isApiKeyModalVisible, setIsApiKeyModalVisible] = useState(false)
     const [isModalVisible, setIsModalVisible] = useState(false)
     const [isImportModalVisible, setIsImportModalVisible] = useState(false)
     const [isDriveModalVisible, setIsDriveModalVisible] = useState(false)
@@ -221,6 +224,9 @@ export const ImportButton = (props: ImportButtonProps) => {
 
         if (tokenToPreserve) {
             sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, tokenToPreserve)
+            if (currentSettings.openaiApiKeyBlock) {
+                sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY, currentSettings.openaiApiKeyBlock)
+            }
         }
 
         setIsResetting(true)
@@ -228,14 +234,11 @@ export const ImportButton = (props: ImportButtonProps) => {
 
         deleteRequest.onsuccess = () => {
             localStorage.clear()
-            if (!tokenToPreserve) {
-                sessionStorage.clear()
-            } else {
-                const preservedToken = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_KEY)
-                sessionStorage.clear()
-                if (preservedToken) {
-                    sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, preservedToken)
-                }
+            const preservedBlock = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY)
+            sessionStorage.clear()
+            if (tokenToPreserve) {
+                sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, tokenToPreserve)
+                if (preservedBlock) sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY, preservedBlock)
             }
             reloadApp()
         }
@@ -245,6 +248,7 @@ export const ImportButton = (props: ImportButtonProps) => {
             setIsResetting(false)
             if (tokenToPreserve) {
                 sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_KEY)
+                sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY)
             }
         }
 
@@ -255,6 +259,12 @@ export const ImportButton = (props: ImportButtonProps) => {
     }
 
     const items: MenuProps['items'] = [
+        {
+            key: 'update-api-key',
+            label: 'Update OpenAI API Key',
+            icon: <KeyOutlined/>,
+            onClick: () => { setIsApiKeyModalVisible(true) },
+        },
         {
             key: 'import',
             label: 'Import DB',
@@ -327,12 +337,22 @@ export const ImportButton = (props: ImportButtonProps) => {
                 <Dropdown menu={{ items }} trigger={['click']}>
                     <Button
                         size='small'
+                        aria-label='Menu'
                         icon={<MenuOutlined/>}
                         loading={isDriveSyncing}
                         className={className}
                     />
                 </Dropdown>
             </div>
+            <Modal
+                title='Update OpenAI API Key'
+                open={isApiKeyModalVisible}
+                onCancel={() => { setIsApiKeyModalVisible(false) }}
+                destroyOnHidden
+                footer={null}
+            >
+                <ApiKeyInput onSaved={() => { setIsApiKeyModalVisible(false) }}/>
+            </Modal>
             <Modal
                 title='Google Drive'
                 open={isDriveModalVisible}

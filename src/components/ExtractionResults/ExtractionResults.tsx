@@ -20,6 +20,7 @@ import { updateDocument, useDocument } from '@/db/models/document'
 import { getNameByUcum, useUnits } from '@/db/models/unit'
 import { getCurrentUserId } from '@/db/models/user'
 import { useExtractBiomarkers } from '@/openai'
+import { getApiKeyBlock } from '@/openai/openai.client'
 import { captureEvent } from '@/utils'
 import { getInvalidCellStyle } from '@/utils/cellStyle'
 
@@ -40,7 +41,7 @@ export const ExtractionResults = (props: ExtractionResultsProps) => {
     const { data: configs } = useBiomarkerConfigs()
     const { data: document } = useDocument(documentId)
     const { data: allRecords } = useBiomarkerRecords()
-    const { extractBiomarkers } = useExtractBiomarkers()
+    const { extractBiomarkers, apiKeyBlock } = useExtractBiomarkers()
 
     const { extractFromPdf } = usePdfExtraction({
         extractBiomarkers,
@@ -329,6 +330,8 @@ export const ExtractionResults = (props: ExtractionResultsProps) => {
     }, [currentPageData, allRecords, biomarkers, configs, documentId, document, currentPage, hasNextPage, pages, currentPageIndex, posthog])
 
     const handleRetryExtraction = useCallback(async () => {
+        if (apiKeyBlock) return
+
         if (!documentId || !document?.fileData) {
             void message.error('Document data is not available')
             return
@@ -469,6 +472,7 @@ export const ExtractionResults = (props: ExtractionResultsProps) => {
                 recordsCount: newRecords.length,
             })
         } catch (error) {
+            if (getApiKeyBlock(error)) return
             console.error('Retry extraction error:', error)
             void message.error('Failed to retry extraction')
             captureEvent(posthog, 'extraction_retry_error', {
@@ -477,7 +481,7 @@ export const ExtractionResults = (props: ExtractionResultsProps) => {
         } finally {
             setRetrying(false)
         }
-    }, [documentId, document, currentPage, currentPageData, configs, allRecords, extractFromPdf, posthog, followUpPrompt])
+    }, [documentId, document, currentPage, currentPageData, configs, allRecords, extractFromPdf, posthog, followUpPrompt, apiKeyBlock])
 
     return (
         <div className={`bg-white p-4 rounded border border-gray-100 flex flex-col ${className ?? ''}`}>
@@ -555,6 +559,7 @@ export const ExtractionResults = (props: ExtractionResultsProps) => {
                             <Button
                                 onClick={() => { void handleRetryExtraction() }}
                                 loading={retrying}
+                                disabled={!!apiKeyBlock}
                             >
                                 Retry Page Extraction
                             </Button>
