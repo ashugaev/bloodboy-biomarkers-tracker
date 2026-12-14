@@ -63,6 +63,19 @@ const convertWithFactor = (
     return null
 }
 
+// Scale each concentration to IU/L. The micro and milli prefixes cancel
+// the volume change between µIU/mL and mIU/L.
+const internationalConcentrationScales = new Map([
+    ['[iu]/l', 1],
+    ['iu/l', 1],
+    ['m[iu]/ml', 1],
+    ['miu/ml', 1],
+    ['m[iu]/l', 0.001],
+    ['miu/l', 0.001],
+    ['u[iu]/ml', 0.001],
+    ['uiu/ml', 0.001],
+])
+
 const convertSimpleMath = (
     value: number,
     from: string,
@@ -70,40 +83,6 @@ const convertSimpleMath = (
 ): number | null => {
     const normalizedFrom = normalizeUnit(from)
     const normalizedTo = normalizeUnit(to)
-
-    const fromMiuL = normalizedFrom.includes('miu/l') || normalizedFrom.includes('m[iu]/l')
-    const fromMiuMl = normalizedFrom.includes('miu/ml') || normalizedFrom.includes('m[iu]/ml')
-    const fromIuL = normalizedFrom.includes('[iu]/l') && !normalizedFrom.includes('miu')
-    const fromUiuMl = normalizedFrom.includes('u[iu]/ml')
-    const toMiuL = normalizedTo.includes('miu/l') || normalizedTo.includes('m[iu]/l')
-    const toMiuMl = normalizedTo.includes('miu/ml') || normalizedTo.includes('m[iu]/ml')
-    const toIuL = normalizedTo.includes('[iu]/l') && !normalizedTo.includes('miu')
-    const toUiuMl = normalizedTo.includes('u[iu]/ml')
-
-    if (fromMiuMl && toIuL) {
-        return value
-    }
-    if (fromIuL && toMiuMl) {
-        return value
-    }
-    if (fromMiuL && toIuL) {
-        return value / 1000
-    }
-    if (fromIuL && toMiuL) {
-        return value * 1000
-    }
-    if (fromUiuMl && toMiuL) {
-        return value * 1000
-    }
-    if (fromMiuL && toUiuMl) {
-        return value / 1000
-    }
-    if (fromUiuMl && toIuL) {
-        return value * 1000000
-    }
-    if (fromIuL && toUiuMl) {
-        return value / 1000000
-    }
 
     const fromIsMass = isMassUnit(from)
     const toIsMass = isMassUnit(to)
@@ -177,6 +156,15 @@ export const convertUniversal = (
                 value: converted,
                 method: 'special-formula',
             }
+        }
+    }
+
+    const fromScale = internationalConcentrationScales.get(normalizeUnit(from).replace(/[µμ]/g, 'u'))
+    const toScale = internationalConcentrationScales.get(normalizeUnit(to).replace(/[µμ]/g, 'u'))
+    if (fromScale !== undefined && toScale !== undefined) {
+        return {
+            value: value * (fromScale / toScale),
+            method: 'simple-math',
         }
     }
 
