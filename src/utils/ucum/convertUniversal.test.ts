@@ -38,6 +38,14 @@ describe('convertUniversal', () => {
         }
     })
 
+    it.each(['u[iU]/mL', 'µIU/mL', 'μIU/mL'])('preserves TSH precision between %s and mIU/L', (microUnits) => {
+        const config = { biomarkerName: 'TSH' }
+
+        expect(convertUniversal(2.779, microUnits, 'mIU/L', config).value).toBe(2.779)
+        expect(convertUniversal(2.779, 'mIU/L', microUnits, config).value).toBe(2.779)
+        expect(convertUniversal(2.779, microUnits, '[IU]/L', config).value).toBeCloseTo(0.002779, 9)
+    })
+
     describe('Same unit conversion', () => {
         it('should return same value when units are identical', () => {
             const result = convertUniversal(100, 'mg/dL', 'mg/dL')

@@ -16,7 +16,7 @@ export interface BiomarkerMergeModalProps {
 export interface MergePreviewProps {
     preview: MergePreview
     onBack: () => void
-    onMerge: () => void
+    onMerge: (preview: MergePreview) => void
     onTargetUnitChange: (unit: string) => void
     onConfigToggle: (configId: string, selected: boolean) => void
     merging: boolean
