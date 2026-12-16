@@ -97,7 +97,7 @@ export const restorePreparedBackup = async (
                 await table.bulkAdd(rows)
             }
 
-            if (currentSettings?.openaiApiKey || preservedDrive) {
+            if (Boolean(currentSettings?.openaiApiKey) || preservedDrive !== undefined) {
                 const imported = await database.appSettings.limit(1).first()
                 const now = new Date()
                 const preserved = {

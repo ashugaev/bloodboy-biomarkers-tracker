@@ -311,7 +311,7 @@ export const importAllProfiles = async (file: Blob) => {
             })
         }
     } finally {
-        await Promise.all(prepared.map(async ({ staging }) => await staging.delete()))
+        await Promise.all(prepared.map(({ staging }) => staging.delete()))
     }
 
     openDataPage()

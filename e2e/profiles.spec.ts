@@ -355,7 +355,9 @@ test('archives local data before restoring the Drive version selected in the con
     await expect(conflict).toBeVisible()
     expect(conflictArchives).toHaveLength(1)
     expect(conflictArchives[0]).toContain('main-profile-hash')
+    const restoredPage = page.waitForEvent('load')
     await conflict.getByRole('button', { name: 'Use Google Drive version' }).click()
+    await restoredPage
 
     await expect.poll(async () => await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')).toEqual([
         expect.objectContaining({ fileHash: 'remote-profile-hash' }),
