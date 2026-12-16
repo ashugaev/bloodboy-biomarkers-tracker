@@ -6,7 +6,7 @@ import { GoogleDriveBackupSettings } from '@/db/models/appSettings'
 // eslint-disable-next-line no-restricted-imports
 import { BloodTestDatabase, db } from '@/db/services/db.service'
 import { DatabaseExportJson, createDatabaseBackupBlob, downloadBlob, exportDatabaseJson } from '@/utils/exportData'
-import { importDatabaseBackup } from '@/utils/importData'
+import { prepareDatabaseBackup, restorePreparedBackup } from '@/utils/importData'
 
 import {
     addProfile,
@@ -71,6 +71,7 @@ export const createProfile = async (name: string, copySettings: boolean): Promis
         writeProfileSeed({
             profileId: profile.id,
             openaiApiKey: settings?.openaiApiKey,
+            openaiApiKeyBlock: settings?.openaiApiKeyBlock,
         })
     }
 
@@ -121,6 +122,7 @@ const applyProfileSeed = async () => {
     await db.appSettings.add({
         id: MAIN_SETTINGS_ID,
         openaiApiKey: seed.openaiApiKey ?? '',
+        openaiApiKeyBlock: seed.openaiApiKeyBlock,
         ...(seed.googleDriveBackup ? { googleDriveBackup: reviveGoogleDriveBackup(seed.googleDriveBackup) } : {}),
         createdAt: now,
         updatedAt: now,
@@ -243,13 +245,32 @@ export const exportAllProfiles = async () => {
 }
 
 export const readProfilesBundle = async (file: Blob): Promise<ProfilesBundle | null> => {
+    let parsed: Partial<ProfilesBundleFile> | null
     try {
-        const parsed = JSON.parse(await file.text()) as Partial<ProfilesBundleFile>
-        const bundle = parsed.bloodboyProfiles
-        return bundle && Array.isArray(bundle.profiles) ? bundle : null
+        parsed = JSON.parse(await file.text()) as Partial<ProfilesBundleFile> | null
     } catch {
         return null
     }
+
+    if (!parsed || !Object.prototype.hasOwnProperty.call(parsed, 'bloodboyProfiles')) {
+        return null
+    }
+
+    const bundle = parsed.bloodboyProfiles
+    if (bundle?.formatVersion !== PROFILES_BUNDLE_FORMAT_VERSION || !Array.isArray(bundle.profiles)
+        || bundle.profiles.some(entry =>
+            typeof entry?.id !== 'string' || !/^[a-z0-9-]+$/i.test(entry.id)
+            || typeof entry.name !== 'string' || !entry.name.trim() || typeof entry.createdAt !== 'string'
+            || (entry.id !== DEFAULT_PROFILE_ID && !entry.backup))) {
+        throw new Error('Invalid all-profiles backup')
+    }
+
+    const ids = bundle.profiles.map(entry => entry.id)
+    if (!ids.includes(DEFAULT_PROFILE_ID) || new Set(ids).size !== ids.length) {
+        throw new Error('Invalid all-profiles backup')
+    }
+
+    return bundle
 }
 
 const getImportedProfileName = (entry: ProfilesBundleEntry): string => {
@@ -264,29 +285,27 @@ export const importAllProfiles = async (file: Blob) => {
         throw new Error('File is not an all-profiles backup')
     }
 
-    for (const entry of bundle.profiles) {
-        const isMainProfile = entry.id === DEFAULT_PROFILE_ID
-        if (!isMainProfile && !entry.backup) {
-            continue
+    const prepared: Array<{ entry: ProfilesBundleEntry, staging: BloodTestDatabase }> = []
+    try {
+        for (const entry of bundle.profiles) {
+            const backupBlob = entry.id === DEFAULT_PROFILE_ID
+                ? file
+                : new Blob([JSON.stringify(entry.backup)], { type: 'application/json' })
+            prepared.push({ entry, staging: await prepareDatabaseBackup(backupBlob) })
         }
 
-        upsertProfile({
-            id: entry.id,
-            name: getImportedProfileName(entry),
-            createdAt: entry.createdAt,
-        })
-
-        const backupBlob = isMainProfile
-            ? file
-            : new Blob([JSON.stringify(entry.backup)], { type: 'application/json' })
-
-        await withProfileDatabase(entry.id, async (database) => {
-            await importDatabaseBackup(backupBlob, {
-                database,
-                reload: false,
-                successMessage: null,
+        for (const { entry, staging } of prepared) {
+            await withProfileDatabase(entry.id, async (database) => {
+                await restorePreparedBackup(staging, { database, successMessage: null })
             })
-        })
+            upsertProfile({
+                id: entry.id,
+                name: getImportedProfileName(entry),
+                createdAt: entry.createdAt,
+            })
+        }
+    } finally {
+        await Promise.all(prepared.map(async ({ staging }) => await staging.delete()))
     }
 
     openDataPage()

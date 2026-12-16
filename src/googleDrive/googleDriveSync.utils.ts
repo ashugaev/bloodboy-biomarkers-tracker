@@ -1,15 +1,5 @@
 import { GoogleDriveSyncPlan, GoogleDriveSyncState } from './googleDriveBackup.types'
 
-const isLocalChanged = (state: GoogleDriveSyncState): boolean => {
-    if (state.syncedLocalFingerprint !== undefined) {
-        return state.localFingerprint !== state.syncedLocalFingerprint
-    }
-
-    return !state.lastBackupAt ||
-        !state.localVersionAt ||
-        state.localVersionAt.getTime() > state.lastBackupAt.getTime()
-}
-
 const isRemoteChanged = (state: GoogleDriveSyncState): boolean => {
     if (state.syncedRemoteVersion !== undefined) {
         return state.remoteVersion !== state.syncedRemoteVersion
@@ -33,7 +23,12 @@ export const getGoogleDriveSyncPlan = (state: GoogleDriveSyncState): GoogleDrive
         return 'in-sync'
     }
 
-    const localChanged = isLocalChanged(state)
+    // Legacy timestamps cannot establish which nonempty copy has unbacked changes.
+    if (state.syncedLocalFingerprint === undefined || state.syncedRemoteVersion === undefined) {
+        return 'conflict'
+    }
+
+    const localChanged = state.localFingerprint !== state.syncedLocalFingerprint
 
     if (localChanged && remoteChanged) {
         return 'conflict'

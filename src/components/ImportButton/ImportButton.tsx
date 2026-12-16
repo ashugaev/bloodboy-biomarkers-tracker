@@ -4,6 +4,7 @@ import {
     DeleteOutlined,
     DisconnectOutlined,
     DownloadOutlined,
+    KeyOutlined,
     MenuOutlined,
     ReloadOutlined,
     UploadOutlined,
@@ -12,8 +13,9 @@ import {
 import { Button, Checkbox, Dropdown, Modal, MenuProps, Tooltip, message } from 'antd'
 import { usePostHog } from 'posthog-js/react'
 
+import { ApiKeyInput } from '@/components/ApiKeyInput'
 import { config } from '@/config'
-import { COLORS, PRESERVED_OPENAI_TOKEN_KEY } from '@/constants'
+import { COLORS, PRESERVED_OPENAI_TOKEN_BLOCK_KEY, PRESERVED_OPENAI_TOKEN_KEY } from '@/constants'
 import { useExportStatus } from '@/db'
 import { useAppSettings } from '@/db/models/appSettings'
 import { useBiomarkerConfigs } from '@/db/models/biomarkerConfig'
@@ -41,7 +43,7 @@ import {
 } from '@/profiles'
 import { captureEvent, captureException } from '@/utils'
 import { exportData } from '@/utils/exportData'
-import { importData } from '@/utils/importData'
+import { importDatabaseBackup } from '@/utils/importData'
 import { reloadApp } from '@/utils/reloadApp'
 
 import { ImportButtonProps } from './ImportButton.types'
@@ -55,7 +57,9 @@ export const ImportButton = (props: ImportButtonProps) => {
     const posthog = usePostHog()
     const showDriveConflict = useGoogleDriveConflictModal()
     const fileInputRef = useRef<HTMLInputElement>(null)
+    const [isApiKeyModalVisible, setIsApiKeyModalVisible] = useState(false)
     const [isModalVisible, setIsModalVisible] = useState(false)
+    const [isImporting, setIsImporting] = useState(false)
     const [isImportModalVisible, setIsImportModalVisible] = useState(false)
     const [isDriveModalVisible, setIsDriveModalVisible] = useState(false)
     const [isResetting, setIsResetting] = useState(false)
@@ -119,11 +123,13 @@ export const ImportButton = (props: ImportButtonProps) => {
     const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0]
         if (file) {
-            setPendingFile(file)
-            void readProfilesBundle(file).then((bundle) => {
-                setPendingBundle(bundle)
-                setIsImportModalVisible(true)
-            })
+            void readProfilesBundle(file)
+                .then((bundle) => {
+                    setPendingFile(file)
+                    setPendingBundle(bundle)
+                    setIsImportModalVisible(true)
+                })
+                .catch(() => { void message.error('Invalid all-profiles backup') })
         }
         if (fileInputRef.current) {
             fileInputRef.current.value = ''
@@ -131,9 +137,9 @@ export const ImportButton = (props: ImportButtonProps) => {
     }
 
     const handleImportConfirm = async () => {
-        if (!pendingFile) return
+        if (!pendingFile || isImporting) return
 
-        setIsImportModalVisible(false)
+        setIsImporting(true)
         captureEvent(posthog, 'data_import_started', {
             fileSize: pendingFile.size,
             allProfiles: !!pendingBundle,
@@ -143,7 +149,7 @@ export const ImportButton = (props: ImportButtonProps) => {
             if (pendingBundle) {
                 await importAllProfiles(pendingFile)
             } else {
-                await importData(pendingFile)
+                await importDatabaseBackup(pendingFile)
             }
             captureEvent(posthog, 'data_imported', {
                 configsCount: configs.length,
@@ -156,9 +162,12 @@ export const ImportButton = (props: ImportButtonProps) => {
             captureEvent(posthog, 'data_import_failed', {
                 error: error instanceof Error ? error.constructor.name : 'UnknownError',
             })
+        } finally {
+            setIsImporting(false)
+            setIsImportModalVisible(false)
+            setPendingFile(null)
+            setPendingBundle(null)
         }
-        setPendingFile(null)
-        setPendingBundle(null)
     }
 
     const handleExport = () => {
@@ -215,7 +224,8 @@ export const ImportButton = (props: ImportButtonProps) => {
             setIsDriveModalVisible(false)
         } catch (error) {
             const errorMessage = getGoogleDriveBackupErrorMessage(error)
-            void markGoogleDriveBackupError(error)
+            await markGoogleDriveBackupError(error)
+            setIsDriveModalVisible(true)
             void message.error(errorMessage)
             captureEvent(posthog, 'google_drive_sync_failed', {
                 error: error instanceof Error ? error.constructor.name : 'UnknownError',
@@ -261,6 +271,9 @@ export const ImportButton = (props: ImportButtonProps) => {
 
         if (tokenToPreserve) {
             sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, tokenToPreserve)
+            if (currentSettings.openaiApiKeyBlock) {
+                sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY, currentSettings.openaiApiKeyBlock)
+            }
         }
 
         setIsResetting(true)
@@ -269,14 +282,11 @@ export const ImportButton = (props: ImportButtonProps) => {
 
         deleteRequest.onsuccess = () => {
             clearLocalStorageForReset()
-            if (!tokenToPreserve) {
-                sessionStorage.clear()
-            } else {
-                const preservedToken = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_KEY)
-                sessionStorage.clear()
-                if (preservedToken) {
-                    sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, preservedToken)
-                }
+            const preservedBlock = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY)
+            sessionStorage.clear()
+            if (tokenToPreserve) {
+                sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, tokenToPreserve)
+                if (preservedBlock) sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY, preservedBlock)
             }
             saveProfileResetSeed(googleDriveBackupToKeep)
             reloadApp()
@@ -287,6 +297,7 @@ export const ImportButton = (props: ImportButtonProps) => {
             setIsResetting(false)
             if (tokenToPreserve) {
                 sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_KEY)
+                sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY)
             }
         }
 
@@ -297,6 +308,12 @@ export const ImportButton = (props: ImportButtonProps) => {
     }
 
     const items: MenuProps['items'] = [
+        {
+            key: 'update-api-key',
+            label: 'Update OpenAI API Key',
+            icon: <KeyOutlined/>,
+            onClick: () => { setIsApiKeyModalVisible(true) },
+        },
         {
             key: 'import',
             label: 'Import DB',
@@ -354,35 +371,35 @@ export const ImportButton = (props: ImportButtonProps) => {
                     </Tooltip>
                 )}
                 {driveSettings?.lastError && (
-                    <Tooltip
-                        title={(
-                            <div className='flex flex-col items-start gap-2'>
-                                <span>{driveSettings.lastError}</span>
-                                <Button
-                                    size='small'
-                                    icon={<ReloadOutlined/>}
-                                    loading={isDriveSyncing}
-                                    onClick={() => { void handleDriveReconnect() }}
-                                >
-                                    Reconnect Google Drive
-                                </Button>
-                            </div>
-                        )}
-                    >
-                        <span className='inline-flex items-center text-base leading-none cursor-help'>
-                            <WarningFilled style={{ color: COLORS.ERROR }}/>
-                        </span>
+                    <Tooltip title={driveSettings.lastError}>
+                        <Button
+                            type='text'
+                            size='small'
+                            aria-label='Google Drive sync error'
+                            icon={<WarningFilled style={{ color: COLORS.ERROR }}/>}
+                            onClick={() => { setIsDriveModalVisible(true) }}
+                        />
                     </Tooltip>
                 )}
                 <Dropdown menu={{ items }} trigger={['click']}>
                     <Button
                         size='small'
+                        aria-label='Menu'
                         icon={<MenuOutlined/>}
                         loading={isDriveSyncing}
                         className={className}
                     />
                 </Dropdown>
             </div>
+            <Modal
+                title='Update OpenAI API Key'
+                open={isApiKeyModalVisible}
+                onCancel={() => { setIsApiKeyModalVisible(false) }}
+                destroyOnHidden
+                footer={null}
+            >
+                <ApiKeyInput onSaved={() => { setIsApiKeyModalVisible(false) }}/>
+            </Modal>
             <Modal
                 title='Google Drive'
                 open={isDriveModalVisible}
@@ -401,9 +418,11 @@ export const ImportButton = (props: ImportButtonProps) => {
                 )}
                 {isDriveConnected ? (
                     <>
-                        <p>Google Drive is connected. Automatic backup sync is enabled for all profiles.</p>
+                        <p>{driveSettings?.lastError
+                            ? 'Google Drive is enabled. The last sync failed.'
+                            : 'Google Drive is connected. Automatic backup sync is enabled for all profiles.'}</p>
                         {lastBackupAt && (
-                            <p>Latest sync: {lastBackupAt}</p>
+                            <p>Latest backup data: {lastBackupAt}</p>
                         )}
                         {driveSettings?.lastBackupWebViewLink && driveSettings.lastBackupFileName && (
                             <p>
@@ -498,6 +517,11 @@ export const ImportButton = (props: ImportButtonProps) => {
                     setPendingBundle(null)
                 }}
                 okText='Yes, Import'
+                confirmLoading={isImporting}
+                closable={!isImporting}
+                maskClosable={!isImporting}
+                keyboard={!isImporting}
+                cancelButtonProps={{ disabled: isImporting }}
                 cancelText='Cancel'
                 okButtonProps={{
                     danger: true,

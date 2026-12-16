@@ -1,4 +1,4 @@
-import { GoogleDriveBackupSettings } from '@/db/models/appSettings'
+import { AppSettings, GoogleDriveBackupSettings } from '@/db/models/appSettings'
 
 export interface Profile {
     id: string
@@ -25,6 +25,7 @@ export interface ProfileRegistry extends ProfileSnapshot {
 export interface ProfileSeed {
     profileId: string
     openaiApiKey?: string
+    openaiApiKeyBlock?: AppSettings['openaiApiKeyBlock']
     googleDriveBackup?: GoogleDriveBackupSettings
 }
 

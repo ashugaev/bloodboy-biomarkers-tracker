@@ -20,6 +20,7 @@ export interface GoogleDriveBackupSettings {
 export interface AppSettings {
     id: string
     openaiApiKey: string
+    openaiApiKeyBlock?: 'quota' | 'invalid'
     lastExportedAt?: Date
     googleDriveBackup?: GoogleDriveBackupSettings
     createdAt: Date

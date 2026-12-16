@@ -1,8 +1,10 @@
 import { message } from 'antd'
-import { importDB } from 'dexie-export-import'
+import { Dexie } from 'dexie'
+import { importInto } from 'dexie-export-import'
+import { v4 as uuidv4 } from 'uuid'
 
 import { config } from '@/config'
-import { MAIN_SETTINGS_ID, PRESERVED_OPENAI_TOKEN_KEY } from '@/constants'
+import { MAIN_SETTINGS_ID } from '@/constants'
 import { GoogleDriveBackupSettings } from '@/db/models/appSettings'
 // eslint-disable-next-line no-restricted-imports
 import { BloodTestDatabase, db, setIsImporting } from '@/db/services/db.service'
@@ -12,95 +14,115 @@ interface ImportDatabaseBackupOptions {
     successMessage?: string | null
     googleDriveBackup?: GoogleDriveBackupSettings
     database?: BloodTestDatabase
+    beforeImport?: () => Promise<void>
     afterImport?: () => Promise<void>
 }
 
-export const importDatabaseBackup = async (
-    file: Blob,
+export const prepareDatabaseBackup = async (file: Blob) => {
+    const backup = JSON.parse(await file.text())
+    const { databaseVersion: version, tables, data } = backup?.data ?? {}
+    const staging = new BloodTestDatabase(`bloodboy-restore-${uuidv4()}`)
+
+    if (!Number.isInteger(version) || version < 1 || version > staging.verno) {
+        throw new Error('Unsupported database backup version')
+    }
+
+    if (!Array.isArray(tables) || !Array.isArray(data)
+        || tables.length === 0 || tables.length !== data.length
+        || new Set(tables.map(table => table?.name)).size !== tables.length
+        || tables.some(table => {
+            const content = data.filter(item => item?.tableName === table?.name)
+            return typeof table?.name !== 'string' || typeof table.schema !== 'string'
+                || content.length !== 1 || !Array.isArray(content[0].rows) || content[0].rows.length !== table.rowCount
+        })) {
+        throw new Error('Incomplete database backup')
+    }
+
+    try {
+        await importInto(staging, file, {
+            acceptNameDiff: true,
+            acceptVersionDiff: true,
+            acceptChangedPrimaryKey: version === 2,
+            transform: (table, value) => ({
+                value: version === 2 && table === 'units' ? { ...value, id: value.ucumCode } : value,
+            }),
+        })
+        return staging
+    } catch (error) {
+        await staging.delete()
+        throw error
+    }
+}
+
+export const restorePreparedBackup = async (
+    staging: BloodTestDatabase,
     options: ImportDatabaseBackupOptions = {},
 ) => {
     const {
-        reload = true,
         successMessage = 'Data imported successfully. Refreshing...',
         googleDriveBackup,
         database = db,
+        beforeImport,
         afterImport,
     } = options
 
     setIsImporting(true)
-
-    const currentSettings = await database.appSettings.toArray()
-    const tokenToPreserve = currentSettings[0]?.openaiApiKey || null
-    const googleDriveBackupToPreserve = googleDriveBackup ?? currentSettings[0]?.googleDriveBackup
-
-    if (tokenToPreserve) {
-        sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, tokenToPreserve)
-    }
-
     try {
         await database.transaction('rw', database.tables, async () => {
-            await Promise.all(database.tables.map(table => table.clear()))
-        })
+            await beforeImport?.()
+            const currentSettings = await database.appSettings.limit(1).first()
+            const preservedDrive = googleDriveBackup ?? currentSettings?.googleDriveBackup
 
-        await importDB(file, { name: database.name })
+            for (const table of database.tables) {
+                const rows = await Dexie.waitFor(Dexie.ignoreTransaction(async () => await staging.table(table.name).toArray()))
+                await table.clear()
+                await table.bulkAdd(rows)
+            }
 
-        if (tokenToPreserve != null || googleDriveBackupToPreserve != null) {
-            const preservedToken = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_KEY)
-            if (preservedToken != null || googleDriveBackupToPreserve != null) {
-                const importedSettings = await database.appSettings.toArray()
-                if (importedSettings[0]) {
-                    await database.appSettings.update(importedSettings[0].id, {
-                        ...(preservedToken ? { openaiApiKey: preservedToken } : {}),
-                        ...(googleDriveBackupToPreserve ? { googleDriveBackup: googleDriveBackupToPreserve } : {}),
-                        updatedAt: new Date(),
-                    })
+            if (currentSettings?.openaiApiKey || preservedDrive) {
+                const imported = await database.appSettings.limit(1).first()
+                const now = new Date()
+                const preserved = {
+                    ...(currentSettings?.openaiApiKey ? {
+                        openaiApiKey: currentSettings.openaiApiKey,
+                        openaiApiKeyBlock: currentSettings.openaiApiKeyBlock,
+                    } : {}),
+                    ...(preservedDrive ? { googleDriveBackup: preservedDrive } : {}),
+                    updatedAt: now,
+                }
+                if (imported) {
+                    await database.appSettings.update(imported.id, preserved)
                 } else {
                     await database.appSettings.add({
                         id: MAIN_SETTINGS_ID,
-                        openaiApiKey: preservedToken ?? '',
-                        ...(googleDriveBackupToPreserve ? { googleDriveBackup: googleDriveBackupToPreserve } : {}),
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
+                        openaiApiKey: '',
+                        createdAt: now,
+                        ...preserved,
                     })
                 }
             }
-            sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_KEY)
-        }
 
-        await afterImport?.()
-
-        if (successMessage) {
-            void message.success(successMessage)
-        }
-    } catch (error) {
+            await afterImport?.()
+        })
+    } finally {
         setIsImporting(false)
-        sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_KEY)
-        throw error
     }
 
-    if (reload) {
-        setTimeout(() => {
-            setIsImporting(false)
-            const baseUrl = config.baseUrl || '/'
-            const dataUrl = `${window.location.origin}${baseUrl}data`
-            window.location.replace(dataUrl)
-        }, 1000)
-        return
+    if (successMessage) {
+        void message.success(successMessage)
     }
-
-    setIsImporting(false)
 }
 
-export const importData = async (file: File) => {
+export const importDatabaseBackup = async (file: Blob, options?: ImportDatabaseBackupOptions) => {
+    const staging = await prepareDatabaseBackup(file)
     try {
-        await importDatabaseBackup(file)
-    } catch (error) {
-        console.error('Import error:', error)
-        setIsImporting(false)
-        void message.error('Failed to import data. Make sure you selected a valid JSON backup file.')
-        const preservedToken = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_KEY)
-        if (preservedToken) {
-            sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_KEY)
-        }
+        await restorePreparedBackup(staging, options)
+    } finally {
+        await staging.delete()
+    }
+
+    if (options?.reload !== false) {
+        const baseUrl = config.baseUrl || '/'
+        window.location.replace(`${window.location.origin}${baseUrl}data`)
     }
 }

@@ -23,6 +23,7 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
     const { data: units } = useUnits()
     const { data: verifiedConversions } = useVerifiedConversions()
     const { data: blockedMerges } = useBlockedMerges()
+    const [excludedRecordIds, setExcludedRecordIds] = useState<Set<string>>(() => new Set())
     const [showBlockConfirmation, setShowBlockConfirmation] = useState(false)
 
     const targetConfigInfo = useMemo(() => preview.configs.find(c => c.isTarget), [preview.configs])
@@ -41,24 +42,20 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
         return !isConversionBlocked(preview.biomarkerName, configUnit, preview.targetUnit, blockedMergesMap)
     })
 
-    const sourceUnits = useMemo(() => {
-        const units = selectedConfigs
-            .filter(c => !c.isTarget && c.config.ucumCode !== preview.targetUnit)
-            .map(c => c.config.ucumCode)
-            .filter((unit): unit is string => Boolean(unit))
-        return [...new Set(units)]
-    }, [selectedConfigs, preview.targetUnit])
-
-    const selectedConfigsCount = selectedConfigs.length
-    const selectedRecordsCount = preview.records.filter(r =>
+    const displayedRecords = preview.records.filter(r =>
         selectedConfigs.some(c => c.config.id === r.config.id),
-    ).length
+    )
+    const sourceRecords = displayedRecords.filter(r =>
+        r.originalUnit !== preview.targetUnit && !excludedRecordIds.has(r.record.id),
+    )
+    const sourceConfigIds = new Set(sourceRecords.map(r => r.config.id))
+    const configsToMerge = selectedConfigs.filter(c => c.isTarget || sourceConfigIds.has(c.config.id))
 
-    const selectedConfigIds = new Set(selectedConfigs.map(c => c.config.id))
-    const selectedFailedConversions = preview.failedConversions.filter(failed => {
-        const record = preview.records.find(r => r.record.id === failed.recordId)
-        return record && selectedConfigIds.has(record.config.id)
-    })
+    const sourceUnits = [...new Set(sourceRecords.map(r => r.originalUnit))]
+    const selectedConfigsCount = configsToMerge.length
+    const selectedRecordsCount = sourceRecords.length
+    const sourceRecordIds = new Set(sourceRecords.map(r => r.record.id))
+    const selectedFailedConversions = preview.failedConversions.filter(failed => sourceRecordIds.has(failed.recordId))
 
     const groupedErrors = useMemo(() => {
         const groups = new Map<string, Array<{
@@ -92,7 +89,7 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
         }))
     }, [selectedFailedConversions, preview.records])
 
-    const hasSelectedErrors = selectedFailedConversions.length > 0
+    const hasSelectedErrors = sourceRecords.some(r => r.conversionResult.method === 'failed')
 
     const verifiedConversionsMap = useMemo(() => {
         return buildVerifiedConversionsMap(verifiedConversions)
@@ -124,8 +121,12 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
             configsCount: selectedConfigsCount,
             recordsCount: selectedRecordsCount,
         })
-        onMerge()
-    }, [posthog, preview, selectedConfigsCount, selectedRecordsCount, onMerge])
+        onMerge({
+            ...preview,
+            configs: configsToMerge,
+            records: sourceRecords,
+        })
+    }, [posthog, preview, selectedConfigsCount, selectedRecordsCount, onMerge, configsToMerge, sourceRecords])
 
     const failedSourceUnits = useMemo(() => {
         return [...new Set(selectedFailedConversions.map(failed => failed.originalUnit))]
@@ -202,7 +203,7 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
             render: (_: unknown, record: MergePreview['records'][0]) => {
                 if (record.convertedValue === undefined) return 'N/A'
                 const targetUnitTitle = getNameByUcum(units, preview.targetUnit)
-                return `${record.convertedValue.toFixed(2)} ${targetUnitTitle}`
+                return `${record.convertedValue} ${targetUnitTitle}`
             },
         },
         {
@@ -210,6 +211,9 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
             dataIndex: 'status',
             key: 'status',
             render: (_: unknown, record: MergePreview['records'][0]) => {
+                if (record.originalUnit !== preview.targetUnit && excludedRecordIds.has(record.record.id)) {
+                    return <Tag>Excluded</Tag>
+                }
                 const status = getConversionStatus(record, preview.targetUnit)
                 if (status === 'no-conversion') {
                     return <Tag color='default'>No Conversion</Tag>
@@ -226,11 +230,32 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
                 return <Tag color='warning'>N/A</Tag>
             },
         },
+        {
+            title: 'Action',
+            key: 'action',
+            render: (_: unknown, record: MergePreview['records'][0]) => {
+                if (record.originalUnit === preview.targetUnit) return null
+                const id = record.record.id
+                const excluded = excludedRecordIds.has(id)
+                return (
+                    <Button
+                        size='small'
+                        disabled={merging}
+                        onClick={() => {
+                            setExcludedRecordIds(current => {
+                                const next = new Set(current)
+                                if (next.has(id)) next.delete(id)
+                                else next.add(id)
+                                return next
+                            })
+                        }}
+                    >
+                        {excluded ? 'Include' : 'Exclude'}
+                    </Button>
+                )
+            },
+        },
     ]
-
-    const displayedRecords = preview.records
-        .filter(r => selectedConfigs.some(c => c.config.id === r.config.id))
-        .slice(0, 20)
 
     return (
         <div>
@@ -377,14 +402,9 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
                     columns={conversionStatusColumns}
                     dataSource={displayedRecords}
                     rowKey={(record) => record.record.id}
-                    pagination={false}
+                    pagination={displayedRecords.length > 20 ? { pageSize: 20 } : false}
                     size='small'
                 />
-                {preview.records.length > 20 && (
-                    <div className='mt-2 text-sm text-gray-500'>
-                        Showing first 20 of {preview.records.length} records
-                    </div>
-                )}
                 {sourceUnits.length > 0 && !hasSelectedErrors && (
                     <Alert
                         description={(
@@ -408,7 +428,7 @@ const MergePreviewScreen = (props: MergePreviewProps) => {
                 )}
             </div>
 
-            {hasSelectedErrors && (
+            {groupedErrors.length > 0 && (
                 <div className='mb-4'>
                     <h4 className='font-semibold mb-2'>Failed Conversions:</h4>
                     <div className='space-y-3'>
@@ -484,6 +504,7 @@ export const BiomarkerMergeModal = (props: BiomarkerMergeModalProps) => {
     const [selectedBiomarker, setSelectedBiomarker] = useState<string | null>(null)
     const [preview, setPreview] = useState<MergePreview | null>(null)
     const [merging, setMerging] = useState(false)
+    const [mergeError, setMergeError] = useState<string | null>(null)
     const { data: verifiedConversions } = useVerifiedConversions()
     const { data: blockedMerges } = useBlockedMerges()
 
@@ -520,6 +541,7 @@ export const BiomarkerMergeModal = (props: BiomarkerMergeModalProps) => {
         const targetUnit = getBestTargetUnit(name, biomarker.configs, biomarkerRecordsForPreview, blockedMergesMap) ?? biomarker.configs[0]?.ucumCode ?? ''
         const newPreview = createMergePreview(name, biomarker.configs, biomarkerRecordsForPreview, targetUnit)
         setPreview(newPreview)
+        setMergeError(null)
         setSelectedBiomarker(name)
         captureEvent(posthog, 'biomarker_merge_preview_opened', {
             biomarkerName: name,
@@ -567,7 +589,7 @@ export const BiomarkerMergeModal = (props: BiomarkerMergeModalProps) => {
         }
 
         const recordsToUpdate: BiomarkerRecord[] = []
-        const configsToDelete: string[] = []
+        const touchedConfigIds: string[] = []
 
         for (const configInfo of selectedConfigs) {
             if (configInfo.isTarget) continue
@@ -582,66 +604,93 @@ export const BiomarkerMergeModal = (props: BiomarkerMergeModalProps) => {
                 const updatedRecord: BiomarkerRecord = {
                     ...recordInfo.record,
                     biomarkerId: targetConfig.config.id,
-                    originalValue: recordInfo.originalValue ?? recordInfo.record.value,
-                    originalUnit: recordInfo.originalUnit || recordInfo.record.ucumCode,
-                    value: recordInfo.convertedValue !== undefined
-                        ? Math.round(recordInfo.convertedValue * 100) / 100
-                        : undefined,
+                    originalValue: recordInfo.record.originalValue ?? recordInfo.originalValue,
+                    originalUnit: recordInfo.record.originalUnit ?? recordInfo.originalUnit,
+                    value: recordInfo.convertedValue,
                     ucumCode: previewToMerge.targetUnit,
                 }
                 recordsToUpdate.push(updatedRecord)
             }
 
-            configsToDelete.push(configInfo.config.id)
+            if (configRecords.length > 0) touchedConfigIds.push(configInfo.config.id)
         }
 
         const { db } = await import('@/db/services/db.service')
 
-        await db.biomarkerRecords.bulkPut(recordsToUpdate)
-        await db.biomarkerConfigs.bulkDelete(configsToDelete)
+        const deletedConfigIds = await db.transaction('rw', db.biomarkerConfigs, db.biomarkerRecords, db.verifiedConversions, db.users, async () => {
+            const currentRecords = await db.biomarkerRecords.bulkGet(recordsToUpdate.map(record => record.id))
+            const sourceRecords = new Map(previewToMerge.records.map(info => [info.record.id, info.record]))
+            if (currentRecords.some((record, index) => {
+                const source = sourceRecords.get(recordsToUpdate[index].id)
+                return !record || !source || record.biomarkerId !== source.biomarkerId ||
+                    record.value !== source.value || record.ucumCode !== source.ucumCode
+            }) || !await db.biomarkerConfigs.get(targetConfig.config.id)) {
+                throw new Error('Measurements changed. Reopen the merge preview.')
+            }
+            const updatedAt = new Date()
+            await db.biomarkerRecords.bulkUpdate(recordsToUpdate.map(record => ({
+                key: record.id,
+                changes: {
+                    biomarkerId: record.biomarkerId,
+                    originalValue: record.originalValue,
+                    originalUnit: record.originalUnit,
+                    value: record.value,
+                    ucumCode: record.ucumCode,
+                    updatedAt,
+                },
+            })))
 
-        const savedConversions = new Set<string>()
+            const emptyConfigs: string[] = []
+            for (const configId of touchedConfigIds) {
+                if (await db.biomarkerRecords.where('biomarkerId').equals(configId).count() === 0) {
+                    emptyConfigs.push(configId)
+                }
+            }
+            await db.biomarkerConfigs.bulkDelete(emptyConfigs)
 
-        for (const configInfo of selectedConfigs) {
-            if (configInfo.isTarget) continue
+            const savedConversions = new Set<string>()
 
-            const sourceUnit = configInfo.config.ucumCode
-            if (!sourceUnit || sourceUnit === previewToMerge.targetUnit) continue
+            for (const configInfo of selectedConfigs) {
+                if (configInfo.isTarget) continue
 
-            const conversionKey = createVerifiedConversionKey(previewToMerge.biomarkerName, sourceUnit, previewToMerge.targetUnit)
-            if (savedConversions.has(conversionKey)) continue
+                const sourceUnit = configInfo.config.ucumCode
+                if (!sourceUnit || sourceUnit === previewToMerge.targetUnit) continue
 
-            const sampleRecord = previewToMerge.records.find(r =>
-                r.config.id === configInfo.config.id &&
-                r.conversionResult.method !== 'failed',
-            )
+                const conversionKey = createVerifiedConversionKey(previewToMerge.biomarkerName, sourceUnit, previewToMerge.targetUnit)
+                if (savedConversions.has(conversionKey)) continue
 
-            if (!sampleRecord) continue
+                const sampleRecord = previewToMerge.records.find(r =>
+                    r.config.id === configInfo.config.id &&
+                    r.conversionResult.method !== 'failed',
+                )
 
-            const conversionMethod = sampleRecord.conversionResult.method
-            if (conversionMethod === 'failed') continue
+                if (!sampleRecord) continue
 
-            await addVerifiedConversion({
-                biomarkerName: previewToMerge.biomarkerName,
-                sourceUnit,
-                targetUnit: previewToMerge.targetUnit,
-                conversionMethod: conversionMethod as VerifiedConversionMethod,
-                molecularWeight: configInfo.config.molecularWeight,
-                conversionFactor: configInfo.config.conversionFactor,
-            })
+                const conversionMethod = sampleRecord.conversionResult.method
+                if (conversionMethod === 'failed') continue
 
-            savedConversions.add(conversionKey)
-        }
+                await addVerifiedConversion({
+                    biomarkerName: previewToMerge.biomarkerName,
+                    sourceUnit,
+                    targetUnit: previewToMerge.targetUnit,
+                    conversionMethod: conversionMethod as VerifiedConversionMethod,
+                    molecularWeight: configInfo.config.molecularWeight,
+                    conversionFactor: configInfo.config.conversionFactor,
+                })
+
+                savedConversions.add(conversionKey)
+            }
+            return emptyConfigs
+        })
 
         return {
             recordsMerged: recordsToUpdate.length,
-            configsDeleted: configsToDelete.length,
+            configsDeleted: deletedConfigIds.length,
         }
     }, [])
 
-    const handleMerge = useCallback(async () => {
-        if (!preview || !selectedBiomarker) return
-
+    const handleMerge = useCallback(async (preview: MergePreview) => {
+        setMergeError(null)
         setMerging(true)
         captureEvent(posthog, 'biomarker_merge_started', {
             biomarkerName: preview.biomarkerName,
@@ -663,10 +712,11 @@ export const BiomarkerMergeModal = (props: BiomarkerMergeModalProps) => {
             setSelectedBiomarker(null)
             setPreview(null)
             onCancel()
-        } catch {
+        } catch (error) {
+            setMergeError(error instanceof Error ? error.message : 'Could not merge measurements.')
             setMerging(false)
         }
-    }, [preview, selectedBiomarker, posthog, onCancel, executeMerge])
+    }, [posthog, onCancel, executeMerge])
 
     const handleMergeAllVerified = useCallback(async () => {
         if (verifiedBiomarkers.length === 0) return
@@ -827,14 +877,17 @@ export const BiomarkerMergeModal = (props: BiomarkerMergeModalProps) => {
                 </div>
             ) : (
                 preview && (
-                    <MergePreviewScreen
-                        preview={preview}
-                        onBack={handleBack}
-                        onMerge={() => { void handleMerge() }}
-                        onTargetUnitChange={handleTargetUnitChange}
-                        onConfigToggle={handleConfigToggle}
-                        merging={merging}
-                    />
+                    <>
+                        {mergeError && <Alert message={mergeError} type='error' showIcon className='mb-4'/>}
+                        <MergePreviewScreen
+                            preview={preview}
+                            onBack={handleBack}
+                            onMerge={mergePreview => { void handleMerge(mergePreview) }}
+                            onTargetUnitChange={handleTargetUnitChange}
+                            onConfigToggle={handleConfigToggle}
+                            merging={merging}
+                        />
+                    </>
                 )
             )}
         </Modal>

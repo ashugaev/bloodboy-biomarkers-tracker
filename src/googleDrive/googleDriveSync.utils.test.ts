@@ -116,7 +116,7 @@ describe('getGoogleDriveSyncPlan', () => {
         })).toBe('none')
     })
 
-    it('keeps the timestamp rules for settings saved by older versions', () => {
+    it('asks before replacing a nonempty copy without a trusted sync baseline', () => {
         const legacy = {
             localFingerprint: 'local-a',
             localVersionAt: new Date('2026-03-01T00:00:00Z'),
@@ -125,14 +125,14 @@ describe('getGoogleDriveSyncPlan', () => {
             lastBackupAt: new Date('2026-03-01T00:00:00Z'),
         }
 
-        expect(getGoogleDriveSyncPlan(legacy)).toBe('in-sync')
+        expect(getGoogleDriveSyncPlan(legacy)).toBe('conflict')
         expect(getGoogleDriveSyncPlan({
             ...legacy,
             localVersionAt: new Date('2026-03-02T00:00:00Z'),
-        })).toBe('upload')
+        })).toBe('conflict')
         expect(getGoogleDriveSyncPlan({
             ...legacy,
             remoteVersionAt: new Date('2026-03-02T00:00:00Z'),
-        })).toBe('download')
+        })).toBe('conflict')
     })
 })

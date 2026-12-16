@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+
 import { expect as baseExpect, Page, test } from '@playwright/test'
 
 const expect = baseExpect.configure({ timeout: 15_000 })
@@ -251,4 +253,112 @@ test('renames the main profile and keeps the name after reload', async ({ page }
         expect.objectContaining({ id: 'default', name: 'Alek' }),
     ])
     expect(await countRows(page, 'bloodboy-db', 'uploadedFiles')).toBe(1)
+})
+
+test('preserves the destination when a backup contains a row IndexedDB rejects', async ({ page }) => {
+    await startWithMainData(page)
+    const before = await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')
+    await openMenu(page)
+    const exportPromise = page.waitForEvent('download', { predicate: download => download.suggestedFilename().endsWith('.json') })
+    await page.getByRole('menuitem', { name: 'Export DB' }).click()
+    const backup = JSON.parse(await readFile(await (await exportPromise).path(), 'utf8'))
+    const documents = backup.data.data.find((table: { tableName: string }) => table.tableName === 'uploadedFiles')
+    delete documents.rows[0].id
+
+    await page.locator('input[type=file][accept=".json"]').setInputFiles({
+        name: 'invalid-row.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(backup)),
+    })
+    await page.getByRole('button', { name: 'Yes, Import' }).click()
+    await expect(page.locator('.ant-message-error')).toBeVisible()
+    await page.reload()
+    expect(await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')).toEqual(before)
+    expect((await listDatabaseNames(page)).filter(name => name?.startsWith('bloodboy-restore-'))).toEqual([])
+})
+
+test('validates every profile in a bundle before replacing any profile', async ({ page }) => {
+    await startWithMainData(page)
+    const partner = await createProfile(page, 'Partner')
+    await seedLoadedProfile(page, 'partner-profile-hash')
+    await page.goto('/data')
+    const mainBefore = await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')
+    const partnerBefore = await readStoreRows(page, partner.dbName, 'uploadedFiles')
+    const registryBefore = await readRegistry(page)
+
+    await openMenu(page)
+    const exportPromise = page.waitForEvent('download')
+    await page.getByRole('menuitem', { name: 'Export all profiles' }).click()
+    const backup = JSON.parse(await readFile(await (await exportPromise).path(), 'utf8'))
+    const documents = backup.data.data.find((table: { tableName: string }) => table.tableName === 'uploadedFiles')
+    documents.rows[0].fileHash = 'replacement-main-hash'
+    backup.bloodboyProfiles.profiles[1].backup.data.data = []
+
+    await page.locator('input[type=file][accept=".json"]').setInputFiles({
+        name: 'invalid-bundle.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(backup)),
+    })
+    await page.getByRole('button', { name: 'Yes, Import' }).click()
+    await expect(page.getByText('Incomplete database backup')).toBeVisible()
+    await page.reload()
+    expect(await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')).toEqual(mainBefore)
+    expect(await readStoreRows(page, partner.dbName, 'uploadedFiles')).toEqual(partnerBefore)
+    expect(await readRegistry(page)).toEqual(registryBefore)
+    expect((await listDatabaseNames(page)).filter(name => name?.startsWith('bloodboy-restore-'))).toEqual([])
+})
+
+test('archives local data before restoring the Drive version selected in the conflict dialog', async ({ page }) => {
+    await startWithMainData(page)
+    await openMenu(page)
+    const exportPromise = page.waitForEvent('download', { predicate: download => download.suggestedFilename().endsWith('.json') })
+    await page.getByRole('menuitem', { name: 'Export DB' }).click()
+    const remoteBackup = JSON.parse(await readFile(await (await exportPromise).path(), 'utf8'))
+    const documents = remoteBackup.data.data.find((table: { tableName: string }) => table.tableName === 'uploadedFiles')
+    documents.rows[0].fileHash = 'remote-profile-hash'
+    const conflictArchives: string[] = []
+    const version = '2026-12-01T12:00:00.000Z'
+
+    await page.route('https://www.googleapis.com/**', async route => {
+        const url = new URL(route.request().url())
+        const search = url.searchParams.get('q')
+        if (search) {
+            const name = /name='([^']+)'/.exec(search)?.[1]
+            await route.fulfill({ json: { files: name === 'bloodboy_profiles.json' ? [] : [{ id: name, name }] } })
+        } else if (url.pathname.endsWith('/bloodboy_backup_manifest.json')) {
+            await route.fulfill({ json: {
+                generatedAt: version,
+                dataFingerprint: 'remote-fingerprint',
+                latest: { fileId: 'mutable-latest', fileName: 'bloodboy_db_backup_latest.json' },
+                archivedVersion: { fileId: 'immutable-archive', fileName: 'remote-backup.json' },
+            } })
+        } else if (url.pathname.endsWith('/immutable-archive')) {
+            await route.fulfill({ json: remoteBackup })
+        } else if (url.pathname.startsWith('/upload/')) {
+            conflictArchives.push(route.request().postData() ?? '')
+            await route.fulfill({ json: { id: 'conflict-archive' } })
+        } else {
+            await route.fulfill({ status: 500 })
+        }
+    })
+
+    await page.evaluate(() => {
+        localStorage.setItem('bloodboy.googleDrive.accessToken', JSON.stringify({
+            accessToken: 'mock-drive-token',
+            expiresAt: Date.now() + 3600_000,
+        }))
+        localStorage.setItem('bloodboy.profiles', JSON.stringify({ googleDriveSyncEnabled: true }))
+    })
+    await page.reload()
+
+    const conflict = page.getByRole('dialog', { name: 'Data changed on this device and in Google Drive' })
+    await expect(conflict).toBeVisible()
+    expect(conflictArchives).toHaveLength(1)
+    expect(conflictArchives[0]).toContain('main-profile-hash')
+    await conflict.getByRole('button', { name: 'Use Google Drive version' }).click()
+
+    await expect.poll(async () => await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')).toEqual([
+        expect.objectContaining({ fileHash: 'remote-profile-hash' }),
+    ])
+    await expect(conflict).toBeHidden()
 })

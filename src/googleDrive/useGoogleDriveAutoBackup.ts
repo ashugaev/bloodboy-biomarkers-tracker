@@ -6,7 +6,7 @@ import { useExportStatus } from '@/db'
 import { useAppSettings } from '@/db/models/appSettings'
 import { isGoogleDriveSyncEnabled, isLoadedProfileRegistered } from '@/profiles/profiles.service'
 
-import { markGoogleDriveBackupError, syncDatabaseWithGoogleDrive } from './googleDriveBackup.service'
+import { getGoogleDriveBackupErrorMessage, markGoogleDriveBackupError, syncDatabaseWithGoogleDrive } from './googleDriveBackup.service'
 import { isGoogleDriveConflictPending, useGoogleDriveConflictModal } from './useGoogleDriveConflictModal'
 
 const AUTO_SYNC_DELAY_MS = 3000
@@ -41,12 +41,12 @@ export const useGoogleDriveAutoBackup = () => {
                 }
             })
             .catch((error) => {
-                const errorMessage = error instanceof Error ? error.message : 'Google Drive sync failed'
+                const errorMessage = getGoogleDriveBackupErrorMessage(error)
                 void markGoogleDriveBackupError(error)
 
                 if (lastFailureRef.current !== errorMessage) {
                     lastFailureRef.current = errorMessage
-                    void message.warning('Google Drive sync needs reconnection')
+                    void message.warning(errorMessage)
                 }
             })
             .finally(() => {

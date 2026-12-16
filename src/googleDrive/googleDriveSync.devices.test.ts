@@ -62,8 +62,9 @@ vi.mock('@/utils/exportData', () => ({
 }))
 
 vi.mock('@/utils/importData', () => ({
-    importDatabaseBackup: vi.fn(async (blob: Blob, options: { googleDriveBackup?: Record<string, unknown>, afterImport?: () => Promise<void> }) => {
+    importDatabaseBackup: vi.fn(async (blob: Blob, options: { googleDriveBackup?: Record<string, unknown>, beforeImport?: () => Promise<void>, afterImport?: () => Promise<void> }) => {
         const device = currentDevice()
+        await options.beforeImport?.()
         device.data = JSON.parse(await blob.text()) as DeviceData
         device.settings.googleDriveBackup = options.googleDriveBackup
         await options.afterImport?.()
@@ -271,7 +272,9 @@ describe('google drive sync between two devices', () => {
         expect((await (await use(laptop)).syncDatabaseWithGoogleDrive({ interactive: false })).action).toBe('conflict')
         expect(drive.fileNames().filter(name => name.includes('_conflict_'))).toHaveLength(1)
 
+        edit(laptop, 'laptop-after-dialog')
         await (await use(laptop)).resolveGoogleDriveSyncConflict('remote')
+        expect(drive.fileNames().filter(name => name.includes('_conflict_'))).toHaveLength(2)
         expect(laptop.data.items).toEqual(['laptop-1', 'phone-2'])
         expect((await (await use(laptop)).syncDatabaseWithGoogleDrive({ interactive: false })).action).toBe('none')
     })
