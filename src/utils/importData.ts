@@ -46,7 +46,10 @@ export const importDatabaseBackup = async (
                 const importedSettings = await db.appSettings.toArray()
                 if (importedSettings[0]) {
                     await db.appSettings.update(importedSettings[0].id, {
-                        ...(preservedToken ? { openaiApiKey: preservedToken } : {}),
+                        ...(preservedToken ? {
+                            openaiApiKey: preservedToken,
+                            openaiApiKeyBlock: currentSettings[0]?.openaiApiKeyBlock,
+                        } : {}),
                         ...(googleDriveBackupToPreserve ? { googleDriveBackup: googleDriveBackupToPreserve } : {}),
                         updatedAt: new Date(),
                     })
@@ -54,6 +57,7 @@ export const importDatabaseBackup = async (
                     await db.appSettings.add({
                         id: MAIN_SETTINGS_ID,
                         openaiApiKey: preservedToken ?? '',
+                        openaiApiKeyBlock: preservedToken ? currentSettings[0]?.openaiApiKeyBlock : undefined,
                         ...(googleDriveBackupToPreserve ? { googleDriveBackup: googleDriveBackupToPreserve } : {}),
                         createdAt: new Date(),
                         updatedAt: new Date(),

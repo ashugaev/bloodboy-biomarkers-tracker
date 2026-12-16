@@ -6,6 +6,8 @@ import {
     vi,
 } from 'vitest'
 
+vi.mock('@/config', () => ({ config: { googleClientId: 'test-client' } }))
+
 vi.mock('@/db/services/db.service', () => ({
     db: {
         appSettings: {
@@ -38,6 +40,8 @@ vi.mock('@/utils/importData', () => ({
     importDatabaseBackup: vi.fn(),
 }))
 
+type GoogleTokenClientConfig = Parameters<NonNullable<Window['google']>['accounts']['oauth2']['initTokenClient']>[0]
+
 const createDocument = () => ({
     getElementById: vi.fn(),
     createElement: vi.fn(),
@@ -65,8 +69,53 @@ describe('google drive backup service', () => {
 
         const { syncDatabaseWithGoogleDrive } = await import('./googleDriveBackup.service')
 
-        await expect(syncDatabaseWithGoogleDrive({ interactive: false })).rejects.toThrow('Google Drive sync needs reconnection')
+        await expect(syncDatabaseWithGoogleDrive({ interactive: false })).rejects.toThrow('Google Drive access expired or is missing')
         expect(document.createElement).not.toHaveBeenCalled()
         expect(document.head.appendChild).not.toHaveBeenCalled()
+    })
+
+    it('discards a rejected token and allows the next manual sync to authorize again', async () => {
+        const localStorage = {
+            getItem: vi.fn(() => JSON.stringify({
+                accessToken: 'rejected-token',
+                expiresAt: Date.now() + 3600_000,
+            })),
+            setItem: vi.fn(),
+            removeItem: vi.fn(),
+        }
+        const initTokenClient = vi.fn(({ callback }: GoogleTokenClientConfig) => ({
+            requestAccessToken: () => { callback({ access_token: 'new-token' }) },
+        }))
+        vi.stubGlobal('window', {
+            localStorage,
+            google: { accounts: { oauth2: { initTokenClient } } },
+        })
+        const fetch = vi.fn()
+            .mockResolvedValueOnce(new Response(null, { status: 401 }))
+            .mockResolvedValue(new Response(null, { status: 403 }))
+        vi.stubGlobal('fetch', fetch)
+        const { syncDatabaseWithGoogleDrive } = await import('./googleDriveBackup.service')
+
+        await expect(syncDatabaseWithGoogleDrive({ interactive: false })).rejects.toThrow('HTTP 401')
+        expect(localStorage.removeItem).toHaveBeenCalledWith('bloodboy.googleDrive.accessToken')
+
+        await expect(syncDatabaseWithGoogleDrive()).rejects.toThrow('HTTP 403')
+        expect(initTokenClient).toHaveBeenCalledOnce()
+        expect(fetch).toHaveBeenLastCalledWith(expect.any(String), {
+            headers: { Authorization: 'Bearer new-token' },
+        })
+    })
+
+    it.each([
+        ['popup_failed_to_open', 'Allow pop-ups'],
+        ['popup_closed', 'Google sign-in was closed'],
+    ])('reports the OAuth popup error %s', async (type, message) => {
+        const initTokenClient = vi.fn(({ error_callback: onError }: GoogleTokenClientConfig) => ({
+            requestAccessToken: () => { onError({ type }) },
+        }))
+        window.google = { accounts: { oauth2: { initTokenClient } } }
+        const { syncDatabaseWithGoogleDrive } = await import('./googleDriveBackup.service')
+
+        await expect(syncDatabaseWithGoogleDrive()).rejects.toThrow(message)
     })
 })

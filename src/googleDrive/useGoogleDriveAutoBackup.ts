@@ -5,7 +5,7 @@ import { App as AntApp } from 'antd'
 import { useExportStatus } from '@/db'
 import { useAppSettings } from '@/db/models/appSettings'
 
-import { markGoogleDriveBackupError, syncDatabaseWithGoogleDrive } from './googleDriveBackup.service'
+import { getGoogleDriveBackupErrorMessage, markGoogleDriveBackupError, syncDatabaseWithGoogleDrive } from './googleDriveBackup.service'
 
 const AUTO_SYNC_DELAY_MS = 3000
 const AUTO_SYNC_INTERVAL_MS = 60_000
@@ -36,12 +36,12 @@ export const useGoogleDriveAutoBackup = () => {
                 }
             })
             .catch((error) => {
-                const errorMessage = error instanceof Error ? error.message : 'Google Drive sync failed'
+                const errorMessage = getGoogleDriveBackupErrorMessage(error)
                 void markGoogleDriveBackupError(error)
 
                 if (lastFailureRef.current !== errorMessage) {
                     lastFailureRef.current = errorMessage
-                    void message.warning('Google Drive sync needs reconnection')
+                    void message.warning(errorMessage)
                 }
             })
             .finally(() => {
