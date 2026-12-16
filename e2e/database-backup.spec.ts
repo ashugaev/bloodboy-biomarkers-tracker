@@ -96,7 +96,7 @@ const updateData = async (page: Page, seed: boolean) => {
 
 const openMenu = async (page: Page, item: string) => {
     await page.getByRole('button', { name: 'Menu', exact: true }).click()
-    await page.getByRole('menuitem', { name: item, exact: true }).click()
+    await page.getByRole('menuitem', { name: item }).click()
 }
 
 const downloadBackup = async (page: Page) => {
