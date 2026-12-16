@@ -187,6 +187,7 @@ test('clears documents and records only after confirmation and retains every sel
     const reload = page.waitForEvent('domcontentloaded')
     await dialog.getByRole('button', { name: 'Yes, Delete Everything' }).click()
     await reload
+    await page.getByRole('link', { name: 'Get Started', exact: true }).first().click()
     await expect(page.locator('input[name="file"]')).toBeAttached({ timeout: 15000 })
     const cleared = await readDatabase(page)
     expect(cleared.documents).toHaveLength(0)
