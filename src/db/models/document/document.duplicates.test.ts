@@ -1,8 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { createAnalysisSignature, createAnalysisSignatureFromRecords, getDuplicateReasons } from './document.duplicates'
+import { createAnalysisSignature, createAnalysisSignatureFromRecords, getDuplicateReasons, sha256Hex } from './document.duplicates'
 
 describe('document duplicate helpers', () => {
+    it('hashes PDF bytes when the HTTP browser has no SubtleCrypto', async () => {
+        vi.stubGlobal('crypto', {})
+        try {
+            const data = new TextEncoder().encode('abc')
+            expect(await sha256Hex(data.buffer)).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
+
     it('creates stable analysis signatures independent of record order', () => {
         const firstSignature = createAnalysisSignature([
             {

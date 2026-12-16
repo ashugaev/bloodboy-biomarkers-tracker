@@ -178,7 +178,8 @@ export const ImportButton = (props: ImportButtonProps) => {
             setIsDriveModalVisible(false)
         } catch (error) {
             const errorMessage = getGoogleDriveBackupErrorMessage(error)
-            void markGoogleDriveBackupError(error)
+            await markGoogleDriveBackupError(error)
+            setIsDriveModalVisible(true)
             void message.error(errorMessage)
             captureEvent(posthog, 'google_drive_sync_failed', {
                 error: error instanceof Error ? error.constructor.name : 'UnknownError',
@@ -303,29 +304,20 @@ export const ImportButton = (props: ImportButtonProps) => {
                     </Tooltip>
                 )}
                 {driveSettings?.lastError && (
-                    <Tooltip
-                        title={(
-                            <div className='flex flex-col items-start gap-2'>
-                                <span>{driveSettings.lastError}</span>
-                                <Button
-                                    size='small'
-                                    icon={<ReloadOutlined/>}
-                                    loading={isDriveSyncing}
-                                    onClick={() => { void handleDriveReconnect() }}
-                                >
-                                    Reconnect Google Drive
-                                </Button>
-                            </div>
-                        )}
-                    >
-                        <span className='inline-flex items-center text-base leading-none cursor-help'>
-                            <WarningFilled style={{ color: COLORS.ERROR }}/>
-                        </span>
+                    <Tooltip title={driveSettings.lastError}>
+                        <Button
+                            type='text'
+                            size='small'
+                            aria-label='Google Drive sync error'
+                            icon={<WarningFilled style={{ color: COLORS.ERROR }}/>}
+                            onClick={() => { setIsDriveModalVisible(true) }}
+                        />
                     </Tooltip>
                 )}
                 <Dropdown menu={{ items }} trigger={['click']}>
                     <Button
                         size='small'
+                        aria-label='Menu'
                         icon={<MenuOutlined/>}
                         loading={isDriveSyncing}
                         className={className}
@@ -362,9 +354,11 @@ export const ImportButton = (props: ImportButtonProps) => {
                 )}
                 {isDriveConnected ? (
                     <>
-                        <p>Google Drive is connected. Automatic backup sync is enabled.</p>
+                        <p>{driveSettings?.lastError
+                            ? 'Google Drive is enabled. The last sync failed.'
+                            : 'Google Drive is connected. Automatic backup sync is enabled.'}</p>
                         {lastBackupAt && (
-                            <p>Latest sync: {lastBackupAt}</p>
+                            <p>Latest backup data: {lastBackupAt}</p>
                         )}
                         {driveSettings?.lastBackupWebViewLink && driveSettings.lastBackupFileName && (
                             <p>

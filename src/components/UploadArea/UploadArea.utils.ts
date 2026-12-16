@@ -91,7 +91,7 @@ export const createRecordsFromExtractedBiomarkers = async ({
 
                         if (conversionResult.method !== 'failed' && conversionResult.method === verifiedConversion.conversionMethod) {
                             biomarkerId = targetBiomarkerId
-                            finalValue = Math.round(conversionResult.value * 100) / 100
+                            finalValue = conversionResult.value
                             finalUcum = verifiedConversion.targetUnit
                         }
                     }

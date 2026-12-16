@@ -622,7 +622,7 @@ export const HomePage = (props: HomePageProps) => {
                                     {openFaq === '1' && (
                                         <div className='w-full overflow-hidden transition-all duration-300'>
                                             <p className='text-gray-600'>
-                                                You are in complete control of your data. All information is processed and stored locally in your browser, and nothing is ever sent to our servers. After your documents are processed, you can download the normalized results. You are solely responsible for the storage and security of your downloaded data.
+                                                Bloodboy stores your data in your browser. When you use PDF extraction, page images go directly to your selected AI provider. You can export the results or enable optional Google Drive backups.
                                             </p>
                                         </div>
                                     )}

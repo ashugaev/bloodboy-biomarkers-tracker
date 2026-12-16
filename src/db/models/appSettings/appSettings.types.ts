@@ -19,6 +19,7 @@ export type AiProvider = 'openai' | 'anthropic' | 'openrouter' | 'gemini'
 export interface AppSettings {
     id: string
     openaiApiKey: string
+    openaiApiKeyBlock?: 'quota' | 'invalid'
     anthropicApiKey?: string
     openrouterApiKey?: string
     geminiApiKey?: string

@@ -1,3 +1,6 @@
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
+
 import { BiomarkerConfig } from '@/db/models/biomarkerConfig'
 import { BiomarkerRecord } from '@/db/models/biomarkerRecord'
 
@@ -83,12 +86,12 @@ export const createAnalysisSignatureFromRecords = (
 }
 
 export const sha256Hex = async (input: ArrayBuffer): Promise<string> => {
-    const digest = await crypto.subtle.digest('SHA-256', input.slice(0))
-    const bytes = new Uint8Array(digest)
+    const subtle = globalThis.crypto?.subtle
+    const digest = subtle
+        ? new Uint8Array(await subtle.digest('SHA-256', input))
+        : sha256(new Uint8Array(input))
 
-    return Array.from(bytes)
-        .map(byte => byte.toString(16).padStart(2, '0'))
-        .join('')
+    return bytesToHex(digest)
 }
 
 export const getDocumentFileHash = async (document: Pick<UploadedDocument, 'fileHash' | 'fileData'>): Promise<string | undefined> => {

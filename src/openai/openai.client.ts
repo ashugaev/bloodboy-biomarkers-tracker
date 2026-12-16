@@ -1,10 +1,36 @@
-import OpenAI from 'openai'
+import OpenAI, { APIError } from 'openai'
 import { ChatCompletionMessageParam } from 'openai/resources'
 
 import { AI_REASONING_EFFORT, ResolvedVisionJsonRequest } from './ai.types'
 import { extractJsonText } from './ai.utils'
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
+
+export const getApiKeyBlock = (error: unknown) => {
+    if (!(error instanceof APIError)) return undefined
+    if (error.status === 401) return 'invalid'
+    if (error.status === 429 && (error.code === 'insufficient_quota' || error.type === 'insufficient_quota')) {
+        return 'quota'
+    }
+    return undefined
+}
+
+export const validateApiKey = async (apiKey: string, model: string) => {
+    const client = new OpenAI({
+        apiKey,
+        dangerouslyAllowBrowser: true,
+        maxRetries: 0,
+        timeout: 15000,
+    })
+    await client.chat.completions.create({
+        model,
+        messages: [{
+            role: 'user',
+            content: 'Reply with OK.',
+        }],
+        max_completion_tokens: 16,
+    })
+}
 
 const buildMessages = (request: ResolvedVisionJsonRequest): ChatCompletionMessageParam[] => {
     const messages: ChatCompletionMessageParam[] = [
@@ -48,6 +74,7 @@ export const createOpenAIJsonCompletion = async (apiKey: string, request: Resolv
     const client = new OpenAI({
         apiKey,
         dangerouslyAllowBrowser: true,
+        maxRetries: 0,
     })
 
     const completion = await client.chat.completions.create({

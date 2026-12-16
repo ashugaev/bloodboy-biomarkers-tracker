@@ -155,7 +155,7 @@ test('extracts with an OpenAI API key and the default model', async ({ page }) =
 
     await page.route('https://api.openai.com/**', async (route) => {
         if (route.request().method() === 'POST') bodies.push(route.request().postDataJSON() as Record<string, unknown>)
-        await fulfillJson(route, chatCompletion('gpt-6.1-sol'))
+        await fulfillJson(route, chatCompletion('gpt-6.2-sol'))
     })
     await blockOtherProviders(page, 'api.openai.com')
 
@@ -164,8 +164,8 @@ test('extracts with an OpenAI API key and the default model', async ({ page }) =
     await uploadAndExpectResult(page)
 
     expect(bodies.length).toBeGreaterThan(0)
-    expect(bodies[0]).toMatchObject({
-        model: 'gpt-6.1-sol',
+    expect(bodies[1]).toMatchObject({
+        model: 'gpt-6.2-sol',
         reasoning_effort: 'medium',
     })
 })
@@ -228,6 +228,9 @@ test('extracts with a Gemini API key', async ({ page }) => {
 })
 
 test('switches provider from the menu and keeps both keys', async ({ page }) => {
+    await page.route('https://api.openai.com/**', async route => {
+        await fulfillJson(route, chatCompletion('gpt-6.2-sol'))
+    })
     await seedWithoutKey(page)
     await saveKey(page, 'OpenAI', 'sk-openai-e2e')
 
@@ -244,7 +247,7 @@ test('switches provider from the menu and keeps both keys', async ({ page }) => 
     await page.getByText('AI provider', { exact: true }).click()
     await chooseProvider(page, dialog, 'OpenAI')
     await expect(dialog.getByLabel('OpenAI API key')).toHaveAttribute('placeholder', 'Saved. Enter a new key to replace')
-    await expect(dialog.getByRole('combobox', { name: 'Model for parsing' })).toHaveValue('gpt-6.1-sol')
+    await expect(dialog.getByRole('combobox', { name: 'Model for parsing' })).toHaveValue('gpt-6.2-sol')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toBeHidden()
 })

@@ -221,7 +221,7 @@ General Rules:
 - Return only valid JSON, no additional text`
 
 export const useExtractBiomarkers = () => {
-    const { client, hasApiKey, loading } = useAiClient()
+    const { client, hasApiKey, apiKeyBlock, loading } = useAiClient()
     const { data: configs } = useBiomarkerConfigs()
     const { data: units } = useUnits()
 
@@ -256,6 +256,7 @@ export const useExtractBiomarkers = () => {
     return {
         extractBiomarkers,
         hasApiKey,
+        apiKeyBlock,
         loading,
     }
 }

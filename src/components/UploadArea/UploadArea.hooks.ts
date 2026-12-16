@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { generateErrorMessage } from 'zod-error'
 
 import { ExtractionResult, extractionResultSchema, ExtractedBiomarker } from '@/openai/openai.biomarkers'
+import { getApiKeyBlock } from '@/openai/openai.client'
 import { renderPageToBase64 } from '@/utils/pdf'
 import { validateUcumCode } from '@/utils/ucum'
 
@@ -111,6 +112,7 @@ export const usePdfExtraction = ({ extractBiomarkers, onPageProgress, onTotalPag
                     break
                 }
             } catch (error) {
+                if (getApiKeyBlock(error)) throw error
                 retryCount++
                 if (retryCount > MAX_RETRIES) {
                     console.error(`Failed to extract page ${pageIndex + 1} after ${MAX_RETRIES + 1} attempts:`, error)

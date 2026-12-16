@@ -35,6 +35,10 @@ interface GoogleTokenResponse {
     expires_in?: number
 }
 
+interface GooglePopupError {
+    type: string
+}
+
 interface GoogleTokenClient {
     requestAccessToken: (overrideConfig?: { prompt?: string }) => void
 }
@@ -64,6 +68,8 @@ declare global {
                         client_id: string
                         scope: string
                         callback: (response: GoogleTokenResponse) => void
+                        // eslint-disable-next-line @typescript-eslint/naming-convention
+                        error_callback: (error: GooglePopupError) => void
                     }) => GoogleTokenClient
                 }
             }
@@ -144,28 +150,30 @@ const isFreshAccessToken = () => {
     return cachedAccessToken && Date.now() < cachedAccessTokenExpiresAt - 60_000
 }
 
+let googleIdentityScriptLoad: Promise<void> | undefined
+
 const loadGoogleIdentityScript = async () => {
-    if (window.google?.accounts.oauth2) return
+    if (window.google?.accounts?.oauth2) return
 
-    const existingScript = document.getElementById(GOOGLE_IDENTITY_SCRIPT_ID)
-    if (existingScript) {
-        await new Promise<void>((resolve, reject) => {
-            existingScript.addEventListener('load', () => { resolve() }, { once: true })
-            existingScript.addEventListener('error', () => { reject(new Error('Failed to load Google Identity Services')) }, { once: true })
-        })
-        return
-    }
-
-    await new Promise<void>((resolve, reject) => {
+    googleIdentityScriptLoad ??= new Promise<void>((resolve, reject) => {
         const script = document.createElement('script')
         script.id = GOOGLE_IDENTITY_SCRIPT_ID
         script.src = GOOGLE_IDENTITY_SCRIPT_SRC
         script.async = true
         script.defer = true
-        script.onload = () => { resolve() }
-        script.onerror = () => { reject(new Error('Failed to load Google Identity Services')) }
+        script.onload = () => {
+            googleIdentityScriptLoad = undefined
+            resolve()
+        }
+        script.onerror = () => {
+            googleIdentityScriptLoad = undefined
+            script.remove()
+            reject(new GoogleDriveBackupError('Could not load Google sign-in. Check your connection or content blocker and try again.'))
+        }
         document.head.appendChild(script)
     })
+
+    await googleIdentityScriptLoad
 }
 
 const requestGoogleDriveAccessToken = async (prompt = '', interactive = true): Promise<string> => {
@@ -174,7 +182,7 @@ const requestGoogleDriveAccessToken = async (prompt = '', interactive = true): P
     }
 
     if (!interactive) {
-        throw new GoogleDriveBackupError('Google Drive sync needs reconnection')
+        throw new GoogleDriveBackupError('Google Drive access expired or is missing. Reconnect Google Drive.', 401)
     }
 
     if (!config.googleClientId) {
@@ -185,7 +193,7 @@ const requestGoogleDriveAccessToken = async (prompt = '', interactive = true): P
 
     await loadGoogleIdentityScript()
 
-    if (!window.google?.accounts.oauth2) {
+    if (!window.google?.accounts?.oauth2) {
         throw new GoogleDriveBackupError('Google Identity Services is unavailable')
     }
 
@@ -193,6 +201,15 @@ const requestGoogleDriveAccessToken = async (prompt = '', interactive = true): P
         const tokenClient = window.google?.accounts.oauth2.initTokenClient({
             client_id: googleClientId,
             scope: GOOGLE_DRIVE_SCOPE,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            error_callback: ({ type }) => {
+                const popupMessage = type === 'popup_failed_to_open'
+                    ? 'Google sign-in could not open. Allow pop-ups for this site and try again.'
+                    : type === 'popup_closed'
+                        ? 'Google sign-in was closed. Open it again to reconnect Google Drive.'
+                        : 'Google sign-in failed. Try reconnecting Google Drive.'
+                reject(new GoogleDriveBackupError(popupMessage))
+            },
             callback: (response) => {
                 if (response.error) {
                     reject(new GoogleDriveBackupError(response.error_description ?? response.error))
@@ -230,33 +247,43 @@ const getErrorMessage = async (response: Response): Promise<string> => {
     }
 }
 
-const driveFetch = async <T>(accessToken: string, url: string, init?: RequestInit): Promise<T> => {
-    const response = await fetch(`${DRIVE_API_BASE_URL}${url}`, {
-        ...init,
-        headers: {
-            ...init?.headers,
-            Authorization: `Bearer ${accessToken}`,
-        },
-    })
-
-    if (!response.ok) {
-        throw new GoogleDriveBackupError(await getErrorMessage(response), response.status)
+const requestDrive = async (url: string, accessToken: string, init?: RequestInit): Promise<Response> => {
+    let response: Response
+    try {
+        response = await fetch(url, {
+            ...init,
+            headers: {
+                ...init?.headers,
+                Authorization: `Bearer ${accessToken}`,
+            },
+        })
+    } catch {
+        throw new GoogleDriveBackupError('Could not reach Google Drive. Check your connection or content blocker and try again.')
     }
 
+    if (response.ok) return response
+
+    if (response.status === 401) {
+        if (cachedAccessToken === accessToken) {
+            clearGoogleDriveAccessToken()
+        }
+        throw new GoogleDriveBackupError('Google Drive rejected the access token (HTTP 401). Reconnect Google Drive.', 401)
+    }
+
+    const details = await getErrorMessage(response)
+    throw new GoogleDriveBackupError(
+        `Google Drive API returned HTTP ${response.status}${details ? ` — ${details}` : ''}`,
+        response.status,
+    )
+}
+
+const driveFetch = async <T>(accessToken: string, url: string, init?: RequestInit): Promise<T> => {
+    const response = await requestDrive(`${DRIVE_API_BASE_URL}${url}`, accessToken, init)
     return await response.json() as T
 }
 
 const driveDownload = async (accessToken: string, fileId: string): Promise<Blob> => {
-    const response = await fetch(`${DRIVE_API_BASE_URL}/files/${fileId}?alt=media`, {
-        headers: {
-            Authorization: `Bearer ${accessToken}`,
-        },
-    })
-
-    if (!response.ok) {
-        throw new GoogleDriveBackupError(await getErrorMessage(response), response.status)
-    }
-
+    const response = await requestDrive(`${DRIVE_API_BASE_URL}/files/${fileId}?alt=media`, accessToken)
     return await response.blob()
 }
 
@@ -372,18 +399,13 @@ const uploadMultipartFile = async (
         fields: 'id,name,webViewLink',
     })
 
-    const response = await fetch(`${DRIVE_UPLOAD_BASE_URL}${path}?${searchParams.toString()}`, {
+    const response = await requestDrive(`${DRIVE_UPLOAD_BASE_URL}${path}?${searchParams.toString()}`, accessToken, {
         method,
         headers: {
-            Authorization: `Bearer ${accessToken}`,
             'Content-Type': contentType,
         },
         body,
     })
-
-    if (!response.ok) {
-        throw new GoogleDriveBackupError(await getErrorMessage(response), response.status)
-    }
 
     return await response.json() as GoogleDriveFile
 }

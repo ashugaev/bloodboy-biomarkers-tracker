@@ -119,6 +119,10 @@ src/
 
 See `.env.example` for optional environment variables. The app works fully offline without any configuration.
 
+For PDF extraction, open **Menu → AI provider**, choose a provider and a vision model, and save your API key. Bloodboy stores keys in your browser and sends page images directly to the selected provider for extraction. Database exports exclude the keys.
+
+PDF extraction uses provider API billing. Subscription sign-in is currently unavailable in Bloodboy. [Sign in with ChatGPT for websites](https://developers.openai.com/siwc/website) requires partner access and a backend. [Claude account login](https://platform.claude.com/docs/en/agent-sdk/overview) requires Anthropic approval for third-party apps.
+
 To enable Google Drive backups, create a Google OAuth web client and set `VITE_PUBLIC_GOOGLE_CLIENT_ID`.
 Google Drive sync is two-way: newer Drive backups are restored into the browser, and newer local data is uploaded back to Drive.
 Backups are stored in Google Drive as:

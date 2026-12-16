@@ -31,8 +31,8 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
         keyPlaceholder: 'sk-...',
         keyUrl: 'https://platform.openai.com/api-keys',
         keyUrlLabel: 'platform.openai.com/api-keys',
-        defaultModel: 'gpt-6.1-sol',
-        models: ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
+        defaultModel: 'gpt-6.2-sol',
+        models: ['gpt-6.2-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
     },
     anthropic: {
         label: 'Claude',
@@ -55,15 +55,15 @@ export const AI_PROVIDERS: Record<AiProvider, AiProviderInfo> = {
         keyPlaceholder: 'sk-or-...',
         keyUrl: 'https://openrouter.ai/settings/keys',
         keyUrlLabel: 'openrouter.ai/settings/keys',
-        defaultModel: 'openai/gpt-6.1-sol',
-        models: ['openai/gpt-6.1-sol', 'anthropic/claude-opus-5.5', 'google/gemini-4-argon', 'google/gemini-3.8-flash'],
+        defaultModel: 'openai/gpt-6.2-sol',
+        models: ['openai/gpt-6.2-sol', 'anthropic/claude-opus-5.5', 'google/gemini-4-argon', 'google/gemini-3.8-flash'],
     },
 }
 
 export const AI_PROVIDER_ORDER: AiProvider[] = ['openai', 'anthropic', 'gemini', 'openrouter']
 
 export const getAiProvider = (settings?: AppSettings): AiProvider => (
-    settings?.aiProvider && settings.aiProvider in AI_PROVIDERS ? settings.aiProvider : DEFAULT_AI_PROVIDER
+    settings?.aiProvider && AI_PROVIDER_ORDER.includes(settings.aiProvider) ? settings.aiProvider : DEFAULT_AI_PROVIDER
 )
 
 export const getAiApiKey = (settings: AppSettings | undefined, provider: AiProvider) => (

@@ -49,6 +49,7 @@ export const importDatabaseBackup = async (
                 if (importedSettings[0]) {
                     await db.appSettings.update(importedSettings[0].id, {
                         ...(preservedKeys ?? {}),
+                        ...(preservedKeys?.openaiApiKey ? { openaiApiKeyBlock: preservedKeys.openaiApiKeyBlock } : {}),
                         ...(googleDriveBackupToPreserve ? { googleDriveBackup: googleDriveBackupToPreserve } : {}),
                         updatedAt: new Date(),
                     })

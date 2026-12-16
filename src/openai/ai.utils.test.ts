@@ -42,9 +42,9 @@ describe('ai utils', () => {
         expect(isInvalidApiKeyError({ status: 500 })).toBe(false)
     })
 
-    it('defaults to OpenAI gpt-6.1-sol', () => {
+    it('defaults to OpenAI gpt-6.2-sol', () => {
         expect(getAiProvider(undefined)).toBe('openai')
-        expect(getAiModel(undefined, 'openai')).toBe('gpt-6.1-sol')
+        expect(getAiModel(undefined, 'openai')).toBe('gpt-6.2-sol')
     })
 
     it('uses the saved model per provider and falls back to the default', () => {
@@ -58,7 +58,7 @@ describe('ai utils', () => {
         }
         expect(getAiProvider(settings)).toBe('gemini')
         expect(getAiModel(settings, 'gemini')).toBe('gemini-3.8-flash')
-        expect(getAiModel(settings, 'openrouter')).toBe('openai/gpt-6.1-sol')
+        expect(getAiModel(settings, 'openrouter')).toBe('openai/gpt-6.2-sol')
         expect(getAiModel(settings, 'anthropic')).toBe('claude-opus-5-5')
     })
 })

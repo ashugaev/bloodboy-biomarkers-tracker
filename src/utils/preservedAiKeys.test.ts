@@ -40,10 +40,12 @@ describe('preserved AI keys', () => {
         expect(getAiKeysToPreserve({
             ...baseSettings,
             openaiApiKey: 'sk-openai',
+            openaiApiKeyBlock: 'quota',
             anthropicApiKey: 'sk-ant',
             aiProvider: 'anthropic',
         })).toEqual({
             openaiApiKey: 'sk-openai',
+            openaiApiKeyBlock: 'quota',
             anthropicApiKey: 'sk-ant',
             aiProvider: 'anthropic',
         })
@@ -75,6 +77,15 @@ describe('preserved AI keys', () => {
             aiProvider: 'anthropic',
         })
 
+        clearPreservedAiKeys()
+        expect(readPreservedAiKeys()).toBeNull()
+    })
+
+    it('restores an OpenAI key and block saved by the previous reset flow', () => {
+        sessionStorage.setItem('preservedOpenAIToken', 'sk-openai')
+        sessionStorage.setItem('preservedOpenAITokenBlock', 'quota')
+
+        expect(readPreservedAiKeys()).toEqual({ openaiApiKey: 'sk-openai', openaiApiKeyBlock: 'quota' })
         clearPreservedAiKeys()
         expect(readPreservedAiKeys()).toBeNull()
     })
