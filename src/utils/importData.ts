@@ -91,7 +91,7 @@ export const importDatabaseBackup = async (
                 },
             })
 
-            if (keysToPreserve ?? driveSettings) {
+            if (keysToPreserve != null || driveSettings != null) {
                 const importedSettings = await db.appSettings.limit(1).first()
                 const changes = {
                     ...keysToPreserve,
