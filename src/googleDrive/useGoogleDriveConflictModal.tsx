@@ -11,7 +11,10 @@ import { GoogleDriveConflictChoice, GoogleDriveSyncResult } from './googleDriveB
 
 let isConflictModalOpen = false
 
-const formatDate = (date: Date | null): string => (date?.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) ?? 'Time unavailable')
+const formatDate = (date: Date | null): string => date?.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+}) ?? 'Time unavailable'
 
 export const isGoogleDriveConflictPending = () => isConflictModalOpen
 
