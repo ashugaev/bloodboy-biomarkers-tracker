@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import {
-    CheckOutlined,
     DeleteOutlined,
     DownloadOutlined,
+    DownOutlined,
     EditOutlined,
     PlusOutlined,
     SettingOutlined,
     SwapOutlined,
-    UserOutlined,
 } from '@ant-design/icons'
 import { Button, Checkbox, Dropdown, Input, MenuProps, Modal, Tag, message } from 'antd'
 import { usePostHog } from 'posthog-js/react'
@@ -178,8 +177,7 @@ export const ProfileSwitcher = (props: ProfileSwitcherProps) => {
     const items: MenuProps['items'] = [
         ...registry.profiles.map(profile => ({
             key: profile.id,
-            label: profile.name,
-            icon: profile.id === loadedProfile.id ? <CheckOutlined/> : <UserOutlined/>,
+            label: <span className='block max-w-[200px] truncate' title={profile.name}>{profile.name}</span>,
             onClick: () => {
                 if (profile.id !== loadedProfile.id) handleSwitch(profile.id)
             },
@@ -201,14 +199,23 @@ export const ProfileSwitcher = (props: ProfileSwitcherProps) => {
 
     return (
         <>
-            <Dropdown menu={{ items }} trigger={['click']}>
+            <Dropdown
+                menu={{
+                    items,
+                    selectable: true,
+                    selectedKeys: [loadedProfile.id],
+                    className: 'min-w-[144px]',
+                }}
+                placement='bottomRight'
+                trigger={['click']}
+            >
                 <Button
                     size='small'
-                    icon={<UserOutlined/>}
                     className={className}
                     aria-label='Profile'
                 >
                     <span className='max-w-[140px] truncate'>{loadedProfile.name}</span>
+                    <DownOutlined aria-hidden className='text-[10px] text-gray-500'/>
                 </Button>
             </Dropdown>
             <Modal

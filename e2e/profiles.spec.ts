@@ -351,12 +351,12 @@ test('archives local data before restoring the Drive version selected in the con
     })
     await page.reload()
 
-    const conflict = page.getByRole('dialog', { name: 'Data changed on this device and in Google Drive' })
+    const conflict = page.getByRole('dialog', { name: 'Choose a backup version' })
     await expect(conflict).toBeVisible()
     expect(conflictArchives).toHaveLength(1)
     expect(conflictArchives[0]).toContain('main-profile-hash')
     const restoredPage = page.waitForEvent('load')
-    await conflict.getByRole('button', { name: 'Use Google Drive version' }).click()
+    await conflict.getByRole('button', { name: 'Use Google Drive' }).click()
     await restoredPage
 
     await expect.poll(async () => await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')).toEqual([
