@@ -1,6 +1,6 @@
 import { GoogleGenAI, Part, ThinkingLevel } from '@google/genai'
 
-import { ResolvedVisionJsonRequest } from './ai.types'
+import { AI_PROVIDERS, ResolvedVisionJsonRequest } from './ai.types'
 import { extractJsonText, parseImageDataUrl } from './ai.utils'
 
 export const createGeminiJsonCompletion = async (apiKey: string, request: ResolvedVisionJsonRequest): Promise<string | null> => {
@@ -30,7 +30,9 @@ export const createGeminiJsonCompletion = async (apiKey: string, request: Resolv
         config: {
             systemInstruction: request.systemPrompt,
             responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+            ...(AI_PROVIDERS.gemini.models.includes(request.model)
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM } }
+                : {}),
         },
     })
 

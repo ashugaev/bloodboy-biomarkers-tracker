@@ -223,7 +223,7 @@ test('extracts with a Gemini API key', async ({ page }) => {
     await uploadAndExpectResult(page)
 
     expect(requests.length).toBeGreaterThan(0)
-    expect(requests[0].url).toContain('models/gemini-4-argon:generateContent')
+    expect(requests[0].url).toContain('models/gemini-3.8-flash:generateContent')
     expect(requests[0].headers['x-goog-api-key']).toBe('AIza-e2e')
 })
 
@@ -250,4 +250,29 @@ test('switches provider from the menu and keeps both keys', async ({ page }) => 
     await expect(dialog.getByRole('combobox', { name: 'Model for parsing' })).toHaveValue('gpt-6.2-sol')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toBeHidden()
+})
+
+test('shows an OpenRouter billing alert without discarding the saved key', async ({ page }) => {
+    let requests = 0
+    await page.route('https://openrouter.ai/**', async route => {
+        if (route.request().method() === 'OPTIONS') {
+            await fulfillJson(route, {})
+            return
+        }
+        requests++
+        await route.fulfill({
+            status: 402,
+            headers: corsHeaders,
+            json: { error: { code: 402, message: 'Private provider diagnostic' } },
+        })
+    })
+    await seedWithoutKey(page)
+    await saveKey(page, 'OpenRouter', 'sk-or-e2e')
+    await page.locator('input[name="file"]').setInputFiles(fixturePath)
+
+    await expect(page.getByText('OpenRouter: Available credits are exhausted. Check billing or switch providers.')).toBeVisible()
+    await expect(page.getByText('Private provider diagnostic')).toHaveCount(0)
+    expect(requests).toBe(1)
+    await page.reload()
+    await expect(page.locator('input[name="file"]')).toBeAttached()
 })

@@ -5,6 +5,7 @@ import posthog from 'posthog-js'
 
 import { AI_API_KEY_FIELDS, modifyAppSettings, useAppSettings } from '@/db/models/appSettings'
 
+import { AiRequestError, classifyAiError } from './ai.errors'
 import {
     AI_PROVIDERS,
     AiProvider,
@@ -14,7 +15,6 @@ import {
     ResolvedVisionJsonRequest,
     VisionJsonRequest,
 } from './ai.types'
-import { isInvalidApiKeyError } from './ai.utils'
 import { createAnthropicJsonCompletion } from './anthropic.client'
 import { createGeminiJsonCompletion } from './gemini.client'
 import { createOpenAIJsonCompletion, createOpenRouterJsonCompletion, getApiKeyBlock } from './openai.client'
@@ -48,16 +48,19 @@ export const useAiClient = () => {
     const completeJson = useCallback(async (request: VisionJsonRequest): Promise<string | null> => {
         if (!apiKey || apiKeyBlock) return null
 
-        const label = AI_PROVIDERS[provider].label
+        const { label, models } = AI_PROVIDERS[provider]
+        const selectedModel = request.model ?? model
         try {
-            return await AI_COMPLETIONS[provider](apiKey, {
+            const result = await AI_COMPLETIONS[provider](apiKey, {
                 ...request,
-                model: request.model ?? model,
+                model: selectedModel,
             })
+            if (!result) throw new AiRequestError('empty_response')
+            return result
         } catch (error: unknown) {
-            const err = error as { status?: number, message?: string }
             const block = provider === 'openai' ? getApiKeyBlock(error) : undefined
-            const invalidKey = isInvalidApiKeyError(err)
+            const failure = classifyAiError(error, block === 'quota')
+            const invalidKey = failure.type === 'invalid_api_key'
             if (settingsId && (block != null || invalidKey)) {
                 await modifyAppSettings(settingsId, current => {
                     const keyField = AI_API_KEY_FIELDS[provider]
@@ -68,19 +71,20 @@ export const useAiClient = () => {
             }
             try {
                 posthog.capture(`${provider}_api_error`, {
-                    model,
-                    status: err.status,
-                    errorType: invalidKey ? 'invalid_api_key' : block ?? 'api_error',
+                    model: models.includes(selectedModel) ? selectedModel : 'custom',
+                    status: failure.status,
+                    errorType: failure.type,
                 })
             } catch {
                 // PostHog not initialized yet
             }
-            if (!block && invalidKey) {
-                void message.error(`Invalid ${label} API key`)
-            } else if (!block) {
-                void message.error(`${label} API error: ${err.message ?? 'Unknown error'}`)
+            if (!block) {
+                void message.error({
+                    key: 'ai-provider-error',
+                    content: invalidKey ? `Invalid ${label} API key` : `${label}: ${failure.message}`,
+                })
             }
-            throw error
+            throw failure
         }
     }, [apiKey, apiKeyBlock, provider, model, settingsId, message])
 

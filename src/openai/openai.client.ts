@@ -1,10 +1,15 @@
 import OpenAI, { APIError } from 'openai'
 import { ChatCompletionMessageParam } from 'openai/resources'
 
+import { AiRequestError } from './ai.errors'
 import { AI_REASONING_EFFORT, ResolvedVisionJsonRequest } from './ai.types'
 import { extractJsonText } from './ai.utils'
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
+
+interface RouterError {
+    error?: { code?: number }
+}
 
 export const getApiKeyBlock = (error: unknown) => {
     if (!(error instanceof APIError)) return undefined
@@ -93,6 +98,8 @@ export const createOpenRouterJsonCompletion = async (apiKey: string, request: Re
     const client = new OpenAI({
         apiKey,
         baseURL: OPENROUTER_BASE_URL,
+        maxRetries: 0,
+        timeout: 120000,
         dangerouslyAllowBrowser: true,
         defaultHeaders: {
             'HTTP-Referer': window.location.origin,
@@ -103,6 +110,7 @@ export const createOpenRouterJsonCompletion = async (apiKey: string, request: Re
     const params: OpenAI.ChatCompletionCreateParamsNonStreaming & { reasoning: { effort: string, exclude: boolean } } = {
         model: request.model,
         messages: buildMessages(request),
+        max_tokens: 8192,
         reasoning: {
             effort: AI_REASONING_EFFORT,
             exclude: true,
@@ -110,8 +118,15 @@ export const createOpenRouterJsonCompletion = async (apiKey: string, request: Re
         response_format: { type: 'json_object' },
         stream: false,
     }
-    const completion = await client.chat.completions.create(params)
+    const completion = await client.chat.completions.create(params) as OpenAI.ChatCompletion & RouterError
+    const choice = completion.choices?.[0] as (OpenAI.ChatCompletion.Choice & RouterError) | undefined
+    const error = completion.error ?? choice?.error
+    if (error) {
+        const status = typeof error.code === 'number' ? error.code : undefined
+        throw new AiRequestError(status === 429 ? 'rate_limit' : 'unavailable', status)
+    }
+    if (choice?.finish_reason === 'length') throw new AiRequestError('output_limit')
 
-    const content = completion.choices[0]?.message.content
+    const content = choice?.message?.content
     return content ? extractJsonText(content) : null
 }

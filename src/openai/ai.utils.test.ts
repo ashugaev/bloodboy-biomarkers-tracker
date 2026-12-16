@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { classifyAiError, isAiRequestBlocked } from './ai.errors'
 import { getAiModel, getAiProvider } from './ai.types'
 import { extractJsonText, isInvalidApiKeyError, parseImageDataUrl } from './ai.utils'
 
@@ -40,6 +41,29 @@ describe('ai utils', () => {
             message: 'Invalid image',
         })).toBe(false)
         expect(isInvalidApiKeyError({ status: 500 })).toBe(false)
+    })
+
+    it.each([
+        [402, 'quota'],
+        [403, 'access'],
+        [404, 'model'],
+        [429, 'rate_limit'],
+    ])('classifies HTTP %i without exposing the provider error body', (status, type) => {
+        const error = classifyAiError({
+            status,
+            message: 'sensitive provider response',
+        })
+        expect(error.type).toBe(type)
+        expect(error.message).not.toContain('sensitive provider response')
+        expect(isAiRequestBlocked(error)).toBe(true)
+    })
+
+    it('migrates an existing Gemini Argon selection to Carbon and defaults to Flash for new users', () => {
+        expect(getAiModel(undefined, 'gemini')).toBe('gemini-3.8-flash')
+        expect(getAiModel({
+            ...baseSettings,
+            aiModels: { gemini: 'gemini-4-argon' },
+        }, 'gemini')).toBe('gemini-4-carbon')
     })
 
     it('defaults to OpenAI gpt-6.2-sol', () => {

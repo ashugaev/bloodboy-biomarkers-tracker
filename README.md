@@ -121,6 +121,8 @@ See `.env.example` for optional environment variables. The app works fully offli
 
 For PDF extraction, open **Menu → AI provider**, choose a provider and a vision model, and save your API key. Bloodboy stores keys in your browser and sends page images directly to the selected provider for extraction. Database exports exclude the keys.
 
+Gemini uses `gemini-3.8-flash` by default. Saved `gemini-4-argon` selections use its replacement, `gemini-4-carbon`, which requires the paid tier. If a provider reports a credit, rate, permission, or model error, the app displays the reason and keeps the key so you can retry or switch providers. [Gemini model migration](https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#migrate-from-gemini-4-argon) · [OpenRouter API errors](https://openrouter.ai/docs/api/reference/errors-and-debugging)
+
 PDF extraction uses provider API billing. Subscription sign-in is currently unavailable in Bloodboy. [Sign in with ChatGPT for websites](https://developers.openai.com/siwc/website) requires partner access and a backend. [Claude account login](https://platform.claude.com/docs/en/agent-sdk/overview) requires Anthropic approval for third-party apps.
 
 To enable Google Drive backups, create a Google OAuth web client and set `VITE_PUBLIC_GOOGLE_CLIENT_ID`.

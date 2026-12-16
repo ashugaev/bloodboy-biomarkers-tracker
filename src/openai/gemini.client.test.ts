@@ -27,7 +27,7 @@ const request = {
     imageDataUrl: IMAGE_DATA_URL,
     userText: 'Extract',
     followUpText: 'fix errors',
-    model: 'gemini-4-argon',
+    model: 'gemini-4-carbon',
 }
 
 describe('gemini client', () => {
@@ -51,7 +51,7 @@ describe('gemini client', () => {
         expect(result).toBe('{"biomarkers":[]}')
         const [url, init] = fetchMock.mock.calls[0]
         expect(String(url)).toContain('generativelanguage.googleapis.com')
-        expect(String(url)).toContain('models/gemini-4-argon:generateContent')
+        expect(String(url)).toContain('models/gemini-4-carbon:generateContent')
         expect(new Headers(init.headers).get('x-goog-api-key')).toBe('AIza-test')
         const body = JSON.parse(String(init.body)) as Record<string, unknown>
         expect(body).toMatchObject({
@@ -74,6 +74,17 @@ describe('gemini client', () => {
                 thinkingConfig: { thinkingLevel: 'MEDIUM' },
             },
         })
+    })
+
+    it('lets a custom legacy model use its default thinking configuration', async () => {
+        const fetchMock = mockGemini({ candidates: [] })
+        await createGeminiJsonCompletion('AIza-test', {
+            ...request,
+            model: 'gemini-2.5-pro',
+        })
+        const [, init] = fetchMock.mock.calls[0]
+        const body = JSON.parse(String(init.body)) as { generationConfig: Record<string, unknown> }
+        expect(body.generationConfig).not.toHaveProperty('thinkingConfig')
     })
 
     it('surfaces an invalid key as a 400 error', async () => {
