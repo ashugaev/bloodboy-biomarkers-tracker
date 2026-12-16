@@ -47,11 +47,6 @@ jobs:
           VITE_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.VITE_PUBLIC_GOOGLE_CLIENT_ID }}
         run: npm run build
 
-      - name: Publish the Data page entry point
-        run: |
-          mkdir -p dist/data
-          cp dist/index.html dist/data/index.html
-
       - name: Keep custom domain in the artifact
         run: |
           if [ -f CNAME ]; then
@@ -118,7 +113,6 @@ jobs:
           status=0
           for url in $urls; do
             bash scripts/verify-site.sh "$url" || status=1
-            bash scripts/verify-site.sh "${url%/}/data/" || status=1
           done
           exit $status
 
