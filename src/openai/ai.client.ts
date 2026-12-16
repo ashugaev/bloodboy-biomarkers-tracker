@@ -58,7 +58,7 @@ export const useAiClient = () => {
             const err = error as { status?: number, message?: string }
             const block = provider === 'openai' ? getApiKeyBlock(error) : undefined
             const invalidKey = isInvalidApiKeyError(err)
-            if (settingsId && (block || invalidKey)) {
+            if (settingsId && (block != null || invalidKey)) {
                 await modifyAppSettings(settingsId, current => {
                     const keyField = AI_API_KEY_FIELDS[provider]
                     if (current[keyField] !== apiKey) return
