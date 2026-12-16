@@ -10,13 +10,13 @@ import { UploadArea } from '@/components/UploadArea'
 import { useBiomarkerConfigs } from '@/db/models/biomarkerConfig'
 import { useBiomarkerRecords } from '@/db/models/biomarkerRecord'
 import { useDocuments } from '@/db/models/document'
-import { useOpenAI } from '@/openai'
+import { useAiClient } from '@/openai'
 
 import { DataPageProps } from './DataPage.types'
 
 export const DataPage = (props: DataPageProps) => {
     const { className } = props
-    const { hasApiKey, apiKeyBlock, loading } = useOpenAI()
+    const { hasApiKey, apiKeyBlock, loading } = useAiClient()
     const { data: unconfirmedDocuments } = useDocuments({ filter: (item) => !item.approved })
     const { data: unconfirmedConfigs } = useBiomarkerConfigs({ filter: (item) => !item.approved })
     const { data: unconfirmedRecords } = useBiomarkerRecords({ filter: (item) => !item.approved })
@@ -46,7 +46,7 @@ export const DataPage = (props: DataPageProps) => {
                                 type='error'
                                 showIcon
                                 message={apiKeyBlock === 'quota' ? 'OpenAI API credits exhausted' : 'Invalid OpenAI API key'}
-                                description='Uploads are paused. Open the menu and choose Update OpenAI API Key to verify a fresh key.'
+                                description='Uploads are paused. Open the menu and choose AI provider to verify a fresh key or switch providers.'
                             />
                         ) : unconfirmedDocuments.length === 0 && <UploadArea/>}
 

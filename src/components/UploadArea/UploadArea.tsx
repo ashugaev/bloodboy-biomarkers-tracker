@@ -26,8 +26,8 @@ import { createUnits, useUnits } from '@/db/models/unit'
 import { getCurrentUserId } from '@/db/models/user'
 import { useVerifiedConversions } from '@/db/models/verifiedConversion'
 import { useExtractBiomarkers } from '@/openai'
+import { isAiRequestBlocked } from '@/openai/ai.errors'
 import { ExtractionResult } from '@/openai/openai.biomarkers'
-import { getApiKeyBlock } from '@/openai/openai.client'
 import { captureEvent } from '@/utils'
 import { getUnitType } from '@/utils/ucum/unitType'
 
@@ -124,7 +124,7 @@ export const UploadArea = () => {
                 data.onSuccess?.({ success: true })
             } catch (error) {
                 data.onError?.(error as Error)
-                if (getApiKeyBlock(error)) {
+                if (isAiRequestBlocked(error)) {
                     const pending = uploadQueueRef.current.splice(0)
                     pending.forEach(request => request.onError?.(error as Error))
                 } else {
@@ -217,7 +217,7 @@ export const UploadArea = () => {
             const fileHash = await sha256Hex(currentArrayBufferRef.current)
             await performExtraction(currentFileRef.current, currentArrayBufferRef.current, fileHash, failedPageIndices)
         } catch (error) {
-            if (!getApiKeyBlock(error)) {
+            if (!isAiRequestBlocked(error)) {
                 console.error('Retry extraction error:', error)
                 void message.error('Failed to retry extraction')
             }

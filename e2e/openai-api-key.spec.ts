@@ -67,8 +67,8 @@ test('blocks uploads after quota exhaustion until a replacement key passes valid
     await expect(fileInput).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Menu', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Update OpenAI API Key' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Update OpenAI API Key' })
+    await page.getByRole('menuitem', { name: 'AI provider' }).click()
+    const dialog = page.getByRole('dialog', { name: 'AI provider' })
     const keyInput = dialog.getByLabel('OpenAI API key', { exact: true })
     const save = dialog.getByRole('button', { name: 'Save', exact: true })
     await keyInput.fill('sk-invalid')

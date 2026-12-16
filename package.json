@@ -37,7 +37,7 @@
     "visualization"
   ],
   "engines": {
-    "node": ">=18.0.0",
+    "node": ">=20.0.0",
     "npm": ">=9.0.0"
   },
   "scripts": {
@@ -45,7 +45,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ./src --ext .js,.ts,.tsx --quiet --max-warnings 0",
+    "lint": "eslint ./src --ext .js,.ts,.tsx --max-warnings 0",
     "lint:fix": "npm run typecheck && eslint ./src --ext .js,.ts,.tsx --fix --max-warnings 0",
     "preview": "vite preview",
     "test": "vitest run",
@@ -63,6 +63,8 @@
     "@ag-grid-community/styles": "32.3.9",
     "@ant-design/icons": "6.1.0",
     "@ant-design/v5-patch-for-react-19": "1.0.3",
+    "@anthropic-ai/sdk": "1.4.0",
+    "@google/genai": "2.32.0",
     "@lhncbc/ucum-lhc": "7.1.3",
     "@noble/hashes": "1.8.0",
     "@posthog/react": "1.3.0",

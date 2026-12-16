@@ -20,7 +20,7 @@ import { updateDocument, useDocument } from '@/db/models/document'
 import { getNameByUcum, useUnits } from '@/db/models/unit'
 import { getCurrentUserId } from '@/db/models/user'
 import { useExtractBiomarkers } from '@/openai'
-import { getApiKeyBlock } from '@/openai/openai.client'
+import { isAiRequestBlocked } from '@/openai/ai.errors'
 import { captureEvent } from '@/utils'
 import { getInvalidCellStyle } from '@/utils/cellStyle'
 
@@ -472,7 +472,7 @@ export const ExtractionResults = (props: ExtractionResultsProps) => {
                 recordsCount: newRecords.length,
             })
         } catch (error) {
-            if (getApiKeyBlock(error)) return
+            if (isAiRequestBlocked(error)) return
             console.error('Retry extraction error:', error)
             void message.error('Failed to retry extraction')
             captureEvent(posthog, 'extraction_retry_error', {

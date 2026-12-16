@@ -15,7 +15,6 @@ export default defineConfig(({ mode }) => {
     const base = process.env.BASE_URL || '/'
 
     return {
-        define: { 'process.env': process.env },
         base,
         plugins: [
             react(),
