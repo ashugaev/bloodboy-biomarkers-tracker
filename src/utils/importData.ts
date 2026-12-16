@@ -18,22 +18,30 @@ interface ImportDatabaseBackupOptions {
     afterImport?: () => Promise<void>
 }
 
+interface BackupStructure {
+    data?: {
+        databaseVersion?: number
+        tables?: Array<{ name: string, schema: string, rowCount: number }>
+        data?: Array<{ tableName: string, rows: unknown[] }>
+    }
+}
+
 export const prepareDatabaseBackup = async (file: Blob) => {
-    const backup = JSON.parse(await file.text())
+    const backup = JSON.parse(await file.text()) as BackupStructure | null
     const { databaseVersion: version, tables, data } = backup?.data ?? {}
     const staging = new BloodTestDatabase(`bloodboy-restore-${uuidv4()}`)
 
-    if (!Number.isInteger(version) || version < 1 || version > staging.verno) {
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > staging.verno) {
         throw new Error('Unsupported database backup version')
     }
 
-    if (!Array.isArray(tables) || !Array.isArray(data)
-        || tables.length === 0 || tables.length !== data.length
-        || new Set(tables.map(table => table?.name)).size !== tables.length
-        || tables.some(table => {
+    if (!Array.isArray(tables) || !Array.isArray(data) ||
+        tables.length === 0 || tables.length !== data.length ||
+        new Set(tables.map(table => table?.name)).size !== tables.length ||
+        tables.some(table => {
             const content = data.filter(item => item?.tableName === table?.name)
-            return typeof table?.name !== 'string' || typeof table.schema !== 'string'
-                || content.length !== 1 || !Array.isArray(content[0].rows) || content[0].rows.length !== table.rowCount
+            return typeof table?.name !== 'string' || typeof table.schema !== 'string' ||
+                content.length !== 1 || !Array.isArray(content[0].rows) || content[0].rows.length !== table.rowCount
         })) {
         throw new Error('Incomplete database backup')
     }
@@ -43,9 +51,19 @@ export const prepareDatabaseBackup = async (file: Blob) => {
             acceptNameDiff: true,
             acceptVersionDiff: true,
             acceptChangedPrimaryKey: version === 2,
-            transform: (table, value) => ({
-                value: version === 2 && table === 'units' ? { ...value, id: value.ucumCode } : value,
-            }),
+            transform: (table, value: unknown) => {
+                if (version === 2 && table === 'units') {
+                    const unit = value as { ucumCode: string }
+                    return {
+                        value: {
+                            ...unit,
+                            id: unit.ucumCode,
+                        },
+                    }
+                }
+
+                return { value }
+            },
         })
         return staging
     } catch (error) {
@@ -74,7 +92,7 @@ export const restorePreparedBackup = async (
             const preservedDrive = googleDriveBackup ?? currentSettings?.googleDriveBackup
 
             for (const table of database.tables) {
-                const rows = await Dexie.waitFor(Dexie.ignoreTransaction(async () => await staging.table(table.name).toArray()))
+                const rows = await Dexie.waitFor(Dexie.ignoreTransaction(async () => await staging.table<unknown>(table.name).toArray()))
                 await table.clear()
                 await table.bulkAdd(rows)
             }

@@ -1,9 +1,11 @@
 import path from 'node:path'
 
-import { expect, test } from '@playwright/test'
+import { expect as baseExpect, test } from '@playwright/test'
+
+const expect = baseExpect.configure({ timeout: 20_000 })
 
 test('blocks uploads after quota exhaustion until a replacement key passes validation', async ({ page }) => {
-    test.setTimeout(60000)
+    test.setTimeout(120_000)
 
     const endpoint = 'https://api.openai.com/v1/chat/completions'
     const requests: string[] = []

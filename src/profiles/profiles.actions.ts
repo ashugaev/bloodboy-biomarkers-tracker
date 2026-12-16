@@ -257,11 +257,11 @@ export const readProfilesBundle = async (file: Blob): Promise<ProfilesBundle | n
     }
 
     const bundle = parsed.bloodboyProfiles
-    if (bundle?.formatVersion !== PROFILES_BUNDLE_FORMAT_VERSION || !Array.isArray(bundle.profiles)
-        || bundle.profiles.some(entry =>
-            typeof entry?.id !== 'string' || !/^[a-z0-9-]+$/i.test(entry.id)
-            || typeof entry.name !== 'string' || !entry.name.trim() || typeof entry.createdAt !== 'string'
-            || (entry.id !== DEFAULT_PROFILE_ID && !entry.backup))) {
+    if (bundle?.formatVersion !== PROFILES_BUNDLE_FORMAT_VERSION || !Array.isArray(bundle.profiles) ||
+        bundle.profiles.some(entry =>
+            typeof entry?.id !== 'string' || !/^[a-z0-9-]+$/i.test(entry.id) ||
+            typeof entry.name !== 'string' || !entry.name.trim() || typeof entry.createdAt !== 'string' ||
+            (entry.id !== DEFAULT_PROFILE_ID && !entry.backup))) {
         throw new Error('Invalid all-profiles backup')
     }
 
@@ -291,12 +291,18 @@ export const importAllProfiles = async (file: Blob) => {
             const backupBlob = entry.id === DEFAULT_PROFILE_ID
                 ? file
                 : new Blob([JSON.stringify(entry.backup)], { type: 'application/json' })
-            prepared.push({ entry, staging: await prepareDatabaseBackup(backupBlob) })
+            prepared.push({
+                entry,
+                staging: await prepareDatabaseBackup(backupBlob),
+            })
         }
 
         for (const { entry, staging } of prepared) {
             await withProfileDatabase(entry.id, async (database) => {
-                await restorePreparedBackup(staging, { database, successMessage: null })
+                await restorePreparedBackup(staging, {
+                    database,
+                    successMessage: null,
+                })
             })
             upsertProfile({
                 id: entry.id,

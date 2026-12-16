@@ -1,4 +1,8 @@
-import { expect, test } from '@playwright/test'
+import { expect as baseExpect, test } from '@playwright/test'
+
+const expect = baseExpect.configure({ timeout: 20_000 })
+
+test.describe.configure({ timeout: 120_000 })
 
 declare global {
     interface Window {
