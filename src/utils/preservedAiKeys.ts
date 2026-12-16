@@ -31,7 +31,13 @@ export const readPreservedAiKeys = (): PreservedAiKeys | null => {
         const openaiApiKey = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_KEY)
         const block = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY)
         if (!openaiApiKey) return null
-        return block === 'quota' || block === 'invalid' ? { openaiApiKey, openaiApiKeyBlock: block } : { openaiApiKey }
+        if (block === 'quota' || block === 'invalid') {
+            return {
+                openaiApiKey,
+                openaiApiKeyBlock: block,
+            }
+        }
+        return { openaiApiKey }
     }
 
     try {

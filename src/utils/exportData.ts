@@ -106,7 +106,7 @@ const sanitizeAppSettingsForBackup = (settings: Record<string, unknown>, exporte
 export const createDatabaseBackupBlob = async (exportedAt: Date): Promise<Blob> => {
     return await exportDB(db, {
         transform: (table: string, value: unknown) => {
-            if (table === 'appSettings' && value && typeof value === 'object' && 'openaiApiKey' in value) {
+            if (table === 'appSettings' && value && typeof value === 'object') {
                 return {
                     value: sanitizeAppSettingsForBackup(value as Record<string, unknown>, exportedAt),
                 }

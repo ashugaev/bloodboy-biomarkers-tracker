@@ -85,7 +85,10 @@ describe('preserved AI keys', () => {
         sessionStorage.setItem('preservedOpenAIToken', 'sk-openai')
         sessionStorage.setItem('preservedOpenAITokenBlock', 'quota')
 
-        expect(readPreservedAiKeys()).toEqual({ openaiApiKey: 'sk-openai', openaiApiKeyBlock: 'quota' })
+        expect(readPreservedAiKeys()).toEqual({
+            openaiApiKey: 'sk-openai',
+            openaiApiKeyBlock: 'quota',
+        })
         clearPreservedAiKeys()
         expect(readPreservedAiKeys()).toBeNull()
     })

@@ -30,7 +30,7 @@ import {
 } from '@/googleDrive'
 import { captureEvent, clearPreservedAiKeys, getAiKeysToPreserve, savePreservedAiKeys } from '@/utils'
 import { exportData } from '@/utils/exportData'
-import { importData } from '@/utils/importData'
+import { importDatabaseBackup } from '@/utils/importData'
 import { reloadApp } from '@/utils/reloadApp'
 
 import { ImportButtonProps } from './ImportButton.types'
@@ -122,15 +122,15 @@ export const ImportButton = (props: ImportButtonProps) => {
             fileSize: pendingFile.size,
         })
         try {
-            await importData(pendingFile)
+            await importDatabaseBackup(pendingFile)
             captureEvent(posthog, 'data_imported', {
                 configsCount: configs.length,
                 recordsCount: records.length,
                 documentsCount: documents.length,
             })
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Failed to import data'
-            void message.error(errorMessage)
+            console.error('Import error:', error)
+            void message.error('Failed to import data. Existing data was preserved.')
             captureEvent(posthog, 'data_import_failed', {
                 error: error instanceof Error ? error.constructor.name : 'UnknownError',
             })
