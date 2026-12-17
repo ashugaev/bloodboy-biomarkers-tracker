@@ -127,7 +127,9 @@ describe('google drive backup service', () => {
                 }))
             }
             if (requestUrl.searchParams.get('uploadType') === 'resumable') {
-                sessionMethods.push(init.method)
+                expect(init.method).toBe('POST')
+                const headers = new Headers(init.headers)
+                sessionMethods.push(headers.get('X-HTTP-Method-Override') ?? init.method)
                 expect(init.headers).toMatchObject({ 'X-Upload-Content-Length': String(blob.size) })
                 return Promise.resolve(new Response(null, { headers: { Location: sessionUrl } }))
             }
@@ -136,7 +138,8 @@ describe('google drive backup service', () => {
                 expect(init.body).toBe(blob)
             } else {
                 expect(requestUrl.searchParams.get('uploadType')).toBe('multipart')
-                expect(init.method).toBe('PATCH')
+                expect(init.method).toBe('POST')
+                expect(init.headers).toMatchObject({ 'X-HTTP-Method-Override': 'PATCH' })
             }
             return Promise.resolve(Response.json({
                 id: 'existing',

@@ -401,11 +401,14 @@ const uploadDriveFile = async (
         fields: 'id,name,webViewLink',
     })
     const url = `${DRIVE_UPLOAD_BASE_URL}${path}?${searchParams.toString()}`
+    // Keep file updates on POST for browsers that cannot send upload PATCH requests.
+    const updateHeaders = method === 'PATCH' ? { 'X-HTTP-Method-Override': 'PATCH' } : undefined
 
     if (resumable) {
         const session = await requestDrive(url, accessToken, {
-            method,
+            method: 'POST',
             headers: {
+                ...updateHeaders,
                 'Content-Type': 'application/json; charset=UTF-8',
                 'X-Upload-Content-Type': 'application/json',
                 'X-Upload-Content-Length': String(blob.size),
@@ -430,8 +433,9 @@ const uploadDriveFile = async (
     }
 
     const response = await requestDrive(url, accessToken, {
-        method,
+        method: 'POST',
         headers: {
+            ...updateHeaders,
             'Content-Type': contentType,
         },
         body,
