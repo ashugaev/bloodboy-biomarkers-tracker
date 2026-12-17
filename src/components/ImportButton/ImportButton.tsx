@@ -15,7 +15,7 @@ import { usePostHog } from 'posthog-js/react'
 
 import { ApiKeyInput } from '@/components/ApiKeyInput'
 import { config } from '@/config'
-import { COLORS, DB_NAME } from '@/constants'
+import { COLORS } from '@/constants'
 import { useExportStatus } from '@/db'
 import { useAppSettings } from '@/db/models/appSettings'
 import { useBiomarkerConfigs } from '@/db/models/biomarkerConfig'
@@ -27,8 +27,21 @@ import {
     getGoogleDriveBackupErrorMessage,
     markGoogleDriveBackupError,
     syncDatabaseWithGoogleDrive,
+    useGoogleDriveConflictModal,
 } from '@/googleDrive'
-import { captureEvent, clearPreservedAiKeys, getAiKeysToPreserve, savePreservedAiKeys } from '@/utils'
+import {
+    ProfilesBundle,
+    clearLocalStorageForReset,
+    deleteLoadedProfileDatabase,
+    exportAllProfiles,
+    getLoadedProfile,
+    importAllProfiles,
+    isGoogleDriveSyncEnabled,
+    readProfileRegistry,
+    readProfilesBundle,
+    saveProfileResetSeed,
+} from '@/profiles'
+import { captureEvent, captureException, clearPreservedAiKeys, getAiKeysToPreserve, savePreservedAiKeys } from '@/utils'
 import { exportData } from '@/utils/exportData'
 import { importDatabaseBackup } from '@/utils/importData'
 import { reloadApp } from '@/utils/reloadApp'
@@ -42,8 +55,10 @@ interface GoogleDriveIconProps {
 export const ImportButton = (props: ImportButtonProps) => {
     const { className, onlyApproved = true } = props
     const posthog = usePostHog()
+    const showDriveConflict = useGoogleDriveConflictModal()
     const fileInputRef = useRef<HTMLInputElement>(null)
     const [isModalVisible, setIsModalVisible] = useState(false)
+    const [isImporting, setIsImporting] = useState(false)
     const [isImportModalVisible, setIsImportModalVisible] = useState(false)
     const [isDriveModalVisible, setIsDriveModalVisible] = useState(false)
     const [isAiModalVisible, setIsAiModalVisible] = useState(false)
@@ -51,6 +66,7 @@ export const ImportButton = (props: ImportButtonProps) => {
     const [isDriveSyncing, setIsDriveSyncing] = useState(false)
     const [preserveToken, setPreserveToken] = useState(true)
     const [pendingFile, setPendingFile] = useState<File | null>(null)
+    const [pendingBundle, setPendingBundle] = useState<ProfilesBundle | null>(null)
 
     const { data: configs } = useBiomarkerConfigs({
         filter: onlyApproved ? (c) => c.approved : undefined,
@@ -64,7 +80,8 @@ export const ImportButton = (props: ImportButtonProps) => {
     const { data: settings } = useAppSettings()
     const { hasUnexportedChanges } = useExportStatus()
     const driveSettings = settings[0]?.googleDriveBackup
-    const isDriveConnected = driveSettings?.enabled ?? false
+    const isDriveConnected = isGoogleDriveSyncEnabled(driveSettings?.enabled)
+    const loadedProfileName = getLoadedProfile().name
     const isGoogleDriveConfigured = !!config.googleClientId
     const driveBackupLabel = !isGoogleDriveConfigured
         ? 'Google Drive unavailable'
@@ -106,8 +123,13 @@ export const ImportButton = (props: ImportButtonProps) => {
     const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0]
         if (file) {
-            setPendingFile(file)
-            setIsImportModalVisible(true)
+            void readProfilesBundle(file)
+                .then((bundle) => {
+                    setPendingFile(file)
+                    setPendingBundle(bundle)
+                    setIsImportModalVisible(true)
+                })
+                .catch(() => { void message.error('Invalid all-profiles backup') })
         }
         if (fileInputRef.current) {
             fileInputRef.current.value = ''
@@ -115,14 +137,20 @@ export const ImportButton = (props: ImportButtonProps) => {
     }
 
     const handleImportConfirm = async () => {
-        if (!pendingFile) return
+        if (!pendingFile || isImporting) return
 
-        setIsImportModalVisible(false)
+        setIsImporting(true)
         captureEvent(posthog, 'data_import_started', {
             fileSize: pendingFile.size,
+            allProfiles: !!pendingBundle,
+            profilesCount: pendingBundle?.profiles.length ?? 1,
         })
         try {
-            await importDatabaseBackup(pendingFile)
+            if (pendingBundle) {
+                await importAllProfiles(pendingFile)
+            } else {
+                await importDatabaseBackup(pendingFile)
+            }
             captureEvent(posthog, 'data_imported', {
                 configsCount: configs.length,
                 recordsCount: records.length,
@@ -130,12 +158,16 @@ export const ImportButton = (props: ImportButtonProps) => {
             })
         } catch (error) {
             console.error('Import error:', error)
-            void message.error('Failed to import data. Existing data was preserved.')
+            void message.error(pendingBundle ? 'Failed to restore all profiles. Check each profile before retrying.' : 'Failed to import data. Existing data was preserved.')
             captureEvent(posthog, 'data_import_failed', {
                 error: error instanceof Error ? error.constructor.name : 'UnknownError',
             })
+        } finally {
+            setIsImporting(false)
+            setIsImportModalVisible(false)
+            setPendingFile(null)
+            setPendingBundle(null)
         }
-        setPendingFile(null)
     }
 
     const handleExport = () => {
@@ -150,6 +182,18 @@ export const ImportButton = (props: ImportButtonProps) => {
             records,
             documents,
         })
+    }
+
+    const handleExportAll = async () => {
+        try {
+            const profilesCount = await exportAllProfiles()
+            void message.success(`All ${profilesCount} profiles exported`)
+            captureEvent(posthog, 'all_profiles_exported', { profilesCount })
+        } catch (error) {
+            console.error('Export all profiles error:', error)
+            void message.error('Failed to export profiles')
+            captureException(posthog, error instanceof Error ? error : new Error(String(error)), { action: 'all_profiles_export' })
+        }
     }
 
     const handleDriveConnect = async () => {
@@ -168,6 +212,8 @@ export const ImportButton = (props: ImportButtonProps) => {
                 void message.success(`Backup saved to Google Drive: ${result.backup.historyFileName}`)
             } else if (result.action === 'downloaded') {
                 void message.success('Newer Google Drive backup restored')
+            } else if (result.action === 'conflict') {
+                showDriveConflict(result)
             } else {
                 void message.success('Google Drive backup is up to date')
             }
@@ -225,14 +271,16 @@ export const ImportButton = (props: ImportButtonProps) => {
         }
 
         setIsResetting(true)
-        const deleteRequest = indexedDB.deleteDatabase(DB_NAME)
+        const googleDriveBackupToKeep = settings[0]?.googleDriveBackup
+        const deleteRequest = deleteLoadedProfileDatabase()
 
         deleteRequest.onsuccess = () => {
-            localStorage.clear()
+            clearLocalStorageForReset()
             sessionStorage.clear()
             if (keysToPreserve) {
                 savePreservedAiKeys(keysToPreserve)
             }
+            saveProfileResetSeed(googleDriveBackupToKeep)
             reloadApp()
         }
 
@@ -261,6 +309,14 @@ export const ImportButton = (props: ImportButtonProps) => {
             icon: <UploadOutlined/>,
             onClick: handleExport,
         },
+        ...(readProfileRegistry().profiles.length > 1
+            ? [{
+                key: 'export-all',
+                label: 'Export all profiles',
+                icon: <UploadOutlined/>,
+                onClick: () => { void handleExportAll() },
+            }]
+            : []),
         {
             key: 'drive-backup',
             label: driveBackupLabel,
@@ -356,7 +412,7 @@ export const ImportButton = (props: ImportButtonProps) => {
                     <>
                         <p>{driveSettings?.lastError
                             ? 'Google Drive is enabled. The last sync failed.'
-                            : 'Google Drive is connected. Automatic backup sync is enabled.'}</p>
+                            : 'Google Drive is connected. Automatic backup sync is enabled for all profiles.'}</p>
                         {lastBackupAt && (
                             <p>Latest backup data: {lastBackupAt}</p>
                         )}
@@ -395,7 +451,7 @@ export const ImportButton = (props: ImportButtonProps) => {
                     </>
                 ) : (
                     <>
-                        <p>Connect Google Drive to keep database backups synced automatically.</p>
+                        <p>Connect Google Drive once to keep backups of all profiles synced automatically.</p>
                         <Button
                             type='primary'
                             icon={<GoogleDriveIcon/>}
@@ -408,7 +464,7 @@ export const ImportButton = (props: ImportButtonProps) => {
                 )}
             </Modal>
             <Modal
-                title='Clear All Data'
+                title={`Clear profile "${loadedProfileName}"`}
                 open={isModalVisible}
                 onOk={handleReset}
                 onCancel={() => { setIsModalVisible(false) }}
@@ -422,7 +478,7 @@ export const ImportButton = (props: ImportButtonProps) => {
                 closable={!isResetting}
                 maskClosable={!isResetting}
             >
-                <p>Are you sure you want to delete all your data?</p>
+                <p>Are you sure you want to delete all data in profile &quot;{loadedProfileName}&quot;? Other profiles are not affected.</p>
                 <p>This will permanently remove:</p>
                 <ul
                     style={{
@@ -450,16 +506,31 @@ export const ImportButton = (props: ImportButtonProps) => {
                 onCancel={() => {
                     setIsImportModalVisible(false)
                     setPendingFile(null)
+                    setPendingBundle(null)
                 }}
                 okText='Yes, Import'
+                confirmLoading={isImporting}
+                closable={!isImporting}
+                maskClosable={!isImporting}
+                keyboard={!isImporting}
+                cancelButtonProps={{ disabled: isImporting }}
                 cancelText='Cancel'
                 okButtonProps={{
                     danger: true,
                     style: { backgroundColor: COLORS.ERROR },
                 }}
             >
-                <p>Are you sure you want to import data from the selected file?</p>
-                <p>This will permanently replace all existing data:</p>
+                {pendingBundle ? (
+                    <>
+                        <p>This file contains {pendingBundle.profiles.length} profiles: {pendingBundle.profiles.map(profile => profile.name).join(', ')}.</p>
+                        <p>Data of these profiles will be permanently replaced. Other profiles are not affected:</p>
+                    </>
+                ) : (
+                    <>
+                        <p>Are you sure you want to import data from the selected file into profile &quot;{loadedProfileName}&quot;?</p>
+                        <p>This will permanently replace all existing data in this profile:</p>
+                    </>
+                )}
                 <ul
                     style={{
                         marginLeft: '20px',

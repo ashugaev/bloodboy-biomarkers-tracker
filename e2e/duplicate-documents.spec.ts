@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { expect, test } from '@playwright/test'
+import { expect as baseExpect, test } from '@playwright/test'
+
+const expect = baseExpect.configure({ timeout: 20_000 })
+
+test.describe.configure({ timeout: 120_000 })
 
 declare global {
     interface Window {

@@ -178,7 +178,7 @@ test('keeps PDF bytes, records and keys after truncated and invalid backups', as
 
 test('clears documents and records only after confirmation and retains every selected key', async ({ page }) => {
     await openMenu(page, 'Clear DB')
-    const dialog = page.getByRole('dialog', { name: 'Clear All Data' })
+    const dialog = page.getByRole('dialog', { name: 'Clear profile "Main"' })
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     expect((await readDatabase(page)).records).toHaveLength(1)
 
