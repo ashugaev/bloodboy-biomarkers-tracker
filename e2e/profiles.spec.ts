@@ -65,7 +65,7 @@ const startWithMainData = async (page: Page) => {
 }
 
 const createProfile = async (page: Page, name: string) => {
-    const profileButton = page.getByRole('button', { name: 'Profile' })
+    const profileButton = page.getByRole('button', { name: 'Profile', exact: true })
     await profileButton.click()
     await page.getByText('Manage profiles').click()
     await page.getByRole('button', { name: 'Add profile' }).click()
@@ -89,7 +89,7 @@ const openMenu = async (page: Page) => {
 
 test('switches between isolated profiles and deletes one after its backup', async ({ page }) => {
     await startWithMainData(page)
-    const profileButton = page.getByRole('button', { name: 'Profile' })
+    const profileButton = page.getByRole('button', { name: 'Profile', exact: true })
     await expect(profileButton).toHaveText('Main')
 
     const partner = await createProfile(page, 'Partner')
@@ -124,7 +124,7 @@ test('switches between isolated profiles and deletes one after its backup', asyn
 
 test('rejects duplicate profile names', async ({ page }) => {
     await startWithMainData(page)
-    await page.getByRole('button', { name: 'Profile' }).click()
+    await page.getByRole('button', { name: 'Profile', exact: true }).click()
     await page.getByText('Manage profiles').click()
     await page.getByRole('button', { name: 'Add profile' }).click()
     await page.getByPlaceholder('New profile name').fill('Draft')
@@ -156,7 +156,7 @@ test('imports a main profile backup into another profile', async ({ page }) => {
     const importReload = page.waitForEvent('load')
     await page.getByRole('button', { name: 'Yes, Import' }).click()
     await importReload
-    await expect(page.getByRole('button', { name: 'Profile' })).toHaveText('Imported')
+    await expect(page.getByRole('button', { name: 'Profile', exact: true })).toHaveText('Imported')
 
     await expect.poll(async () => await countRows(page, imported.dbName, 'uploadedFiles')).toBe(1)
     expect(await countRows(page, 'bloodboy-db', 'uploadedFiles')).toBe(1)
@@ -178,7 +178,7 @@ test('exports all profiles in one file and restores them on a clean browser', as
     const cleanContext = await browser.newContext()
     const cleanPage = await cleanContext.newPage()
     await cleanPage.goto('/data')
-    await expect(cleanPage.getByRole('button', { name: 'Profile' })).toHaveText('Main')
+    await expect(cleanPage.getByRole('button', { name: 'Profile', exact: true })).toHaveText('Main')
 
     await cleanPage.locator('input[type=file][accept=".json"]').setInputFiles(bundlePath)
     await expect(cleanPage.getByText('This file contains 2 profiles: Main, Partner.')).toBeVisible()
@@ -225,7 +225,7 @@ test('reloads a tab whose profile was deleted in another tab', async ({ page, co
 
     const otherTab = await context.newPage()
     await otherTab.goto('/data')
-    const otherProfileButton = otherTab.getByRole('button', { name: 'Profile' })
+    const otherProfileButton = otherTab.getByRole('button', { name: 'Profile', exact: true })
     await expect(otherProfileButton).toHaveText('Partner')
     await otherProfileButton.click()
     await otherTab.getByRole('menuitem', { name: 'Main' }).click()
@@ -240,13 +240,13 @@ test('reloads a tab whose profile was deleted in another tab', async ({ page, co
     await otherTab.getByRole('button', { name: 'Backup saved, delete' }).click()
     await expect(otherTab.getByRole('button', { name: 'Delete Partner' })).toHaveCount(0)
 
-    await expect(page.getByRole('button', { name: 'Profile' })).toHaveText('Main')
+    await expect(page.getByRole('button', { name: 'Profile', exact: true })).toHaveText('Main')
     expect(await listDatabaseNames(page)).not.toContain(partner.dbName)
 })
 
 test('renames the main profile and keeps the name after reload', async ({ page }) => {
     await startWithMainData(page)
-    const profileButton = page.getByRole('button', { name: 'Profile' })
+    const profileButton = page.getByRole('button', { name: 'Profile', exact: true })
     await profileButton.click()
     await page.getByText('Manage profiles').click()
     await page.getByRole('button', { name: 'Rename Main' }).click()
@@ -255,7 +255,7 @@ test('renames the main profile and keeps the name after reload', async ({ page }
     await expect(profileButton).toHaveText('Alek')
 
     await page.reload()
-    await expect(page.getByRole('button', { name: 'Profile' })).toHaveText('Alek')
+    await expect(page.getByRole('button', { name: 'Profile', exact: true })).toHaveText('Alek')
     expect((await readRegistry(page))?.profiles).toEqual([
         expect.objectContaining({ id: 'default', name: 'Alek' }),
     ])
