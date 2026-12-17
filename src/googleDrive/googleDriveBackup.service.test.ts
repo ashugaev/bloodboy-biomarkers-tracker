@@ -110,21 +110,26 @@ describe('google drive backup service', () => {
         const blob = new Blob([new Uint8Array(6_000_000)])
         const { createDatabaseBackupBlob } = await import('@/utils/exportData')
         vi.mocked(createDatabaseBackupBlob).mockResolvedValue(blob)
-        vi.mocked(window.localStorage.getItem).mockReturnValue(JSON.stringify({
+        vi.spyOn(window.localStorage, 'getItem').mockReturnValue(JSON.stringify({
             accessToken: 'test-token',
             expiresAt: Date.now() + 3600_000,
         }))
         const sessionMethods: string[] = []
         const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/files?upload_id=test'
-        const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+        const fetch = vi.fn((url: string, init?: RequestInit) => {
             const requestUrl = new URL(url)
             if (!init?.method) {
-                return Response.json({ files: [{ id: 'existing', name: 'existing' }] })
+                return Promise.resolve(Response.json({
+                    files: [{
+                        id: 'existing',
+                        name: 'existing',
+                    }],
+                }))
             }
             if (requestUrl.searchParams.get('uploadType') === 'resumable') {
                 sessionMethods.push(init.method)
                 expect(init.headers).toMatchObject({ 'X-Upload-Content-Length': String(blob.size) })
-                return new Response(null, { headers: { Location: sessionUrl } })
+                return Promise.resolve(new Response(null, { headers: { Location: sessionUrl } }))
             }
             if (url === sessionUrl) {
                 expect(init.method).toBe('PUT')
@@ -133,7 +138,10 @@ describe('google drive backup service', () => {
                 expect(requestUrl.searchParams.get('uploadType')).toBe('multipart')
                 expect(init.method).toBe('PATCH')
             }
-            return Response.json({ id: 'existing', name: 'existing' })
+            return Promise.resolve(Response.json({
+                id: 'existing',
+                name: 'existing',
+            }))
         })
         vi.stubGlobal('fetch', fetch)
 
