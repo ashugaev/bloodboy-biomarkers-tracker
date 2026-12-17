@@ -90,7 +90,9 @@ const createFakeDrive = () => {
 
         if (pathname.startsWith('/upload/')) {
             const { metadata, content } = await parseMultipart(init?.body as Blob)
-            if (init?.method === 'PATCH' && fileId) {
+            if (fileId) {
+                expect(init?.method).toBe('POST')
+                expect(new Headers(init?.headers).get('X-HTTP-Method-Override')).toBe('PATCH')
                 const file = files.get(fileId)
                 if (!file) return new Response('{}', { status: 404 })
                 files.set(fileId, {

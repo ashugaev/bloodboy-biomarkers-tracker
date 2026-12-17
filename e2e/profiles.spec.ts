@@ -307,7 +307,7 @@ test('validates every profile in a bundle before replacing any profile', async (
         buffer: Buffer.from(JSON.stringify(backup)),
     })
     await page.getByRole('button', { name: 'Yes, Import' }).click()
-    await expect(page.getByText('Incomplete database backup')).toBeVisible()
+    await expect(page.getByText('Failed to restore all profiles')).toBeVisible()
     await page.reload()
     expect(await readStoreRows(page, 'bloodboy-db', 'uploadedFiles')).toEqual(mainBefore)
     expect(await readStoreRows(page, partner.dbName, 'uploadedFiles')).toEqual(partnerBefore)

@@ -15,7 +15,7 @@ import { usePostHog } from 'posthog-js/react'
 
 import { ApiKeyInput } from '@/components/ApiKeyInput'
 import { config } from '@/config'
-import { COLORS, PRESERVED_OPENAI_TOKEN_BLOCK_KEY, PRESERVED_OPENAI_TOKEN_KEY } from '@/constants'
+import { COLORS } from '@/constants'
 import { useExportStatus } from '@/db'
 import { useAppSettings } from '@/db/models/appSettings'
 import { useBiomarkerConfigs } from '@/db/models/biomarkerConfig'
@@ -41,7 +41,7 @@ import {
     readProfilesBundle,
     saveProfileResetSeed,
 } from '@/profiles'
-import { captureEvent, captureException } from '@/utils'
+import { captureEvent, captureException, clearPreservedAiKeys, getAiKeysToPreserve, savePreservedAiKeys } from '@/utils'
 import { exportData } from '@/utils/exportData'
 import { importDatabaseBackup } from '@/utils/importData'
 import { reloadApp } from '@/utils/reloadApp'
@@ -57,11 +57,11 @@ export const ImportButton = (props: ImportButtonProps) => {
     const posthog = usePostHog()
     const showDriveConflict = useGoogleDriveConflictModal()
     const fileInputRef = useRef<HTMLInputElement>(null)
-    const [isApiKeyModalVisible, setIsApiKeyModalVisible] = useState(false)
     const [isModalVisible, setIsModalVisible] = useState(false)
     const [isImporting, setIsImporting] = useState(false)
     const [isImportModalVisible, setIsImportModalVisible] = useState(false)
     const [isDriveModalVisible, setIsDriveModalVisible] = useState(false)
+    const [isAiModalVisible, setIsAiModalVisible] = useState(false)
     const [isResetting, setIsResetting] = useState(false)
     const [isDriveSyncing, setIsDriveSyncing] = useState(false)
     const [preserveToken, setPreserveToken] = useState(true)
@@ -157,8 +157,8 @@ export const ImportButton = (props: ImportButtonProps) => {
                 documentsCount: documents.length,
             })
         } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : 'Failed to import data'
-            void message.error(errorMessage)
+            console.error('Import error:', error)
+            void message.error(pendingBundle ? 'Failed to restore all profiles. Check each profile before retrying.' : 'Failed to import data. Existing data was preserved.')
             captureEvent(posthog, 'data_import_failed', {
                 error: error instanceof Error ? error.constructor.name : 'UnknownError',
             })
@@ -264,29 +264,21 @@ export const ImportButton = (props: ImportButtonProps) => {
             preserveToken,
         })
 
-        const currentSettings = settings[0]
-        const tokenToPreserve = preserveToken && currentSettings?.openaiApiKey
-            ? currentSettings.openaiApiKey
-            : null
+        const keysToPreserve = preserveToken ? getAiKeysToPreserve(settings[0]) : null
 
-        if (tokenToPreserve) {
-            sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, tokenToPreserve)
-            if (currentSettings.openaiApiKeyBlock) {
-                sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY, currentSettings.openaiApiKeyBlock)
-            }
+        if (keysToPreserve) {
+            savePreservedAiKeys(keysToPreserve)
         }
 
         setIsResetting(true)
-        const googleDriveBackupToKeep = currentSettings?.googleDriveBackup
+        const googleDriveBackupToKeep = settings[0]?.googleDriveBackup
         const deleteRequest = deleteLoadedProfileDatabase()
 
         deleteRequest.onsuccess = () => {
             clearLocalStorageForReset()
-            const preservedBlock = sessionStorage.getItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY)
             sessionStorage.clear()
-            if (tokenToPreserve) {
-                sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_KEY, tokenToPreserve)
-                if (preservedBlock) sessionStorage.setItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY, preservedBlock)
+            if (keysToPreserve) {
+                savePreservedAiKeys(keysToPreserve)
             }
             saveProfileResetSeed(googleDriveBackupToKeep)
             reloadApp()
@@ -295,10 +287,7 @@ export const ImportButton = (props: ImportButtonProps) => {
         deleteRequest.onerror = (error) => {
             console.error('Failed to reset database:', error)
             setIsResetting(false)
-            if (tokenToPreserve) {
-                sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_KEY)
-                sessionStorage.removeItem(PRESERVED_OPENAI_TOKEN_BLOCK_KEY)
-            }
+            clearPreservedAiKeys()
         }
 
         deleteRequest.onblocked = () => {
@@ -308,12 +297,6 @@ export const ImportButton = (props: ImportButtonProps) => {
     }
 
     const items: MenuProps['items'] = [
-        {
-            key: 'update-api-key',
-            label: 'Update OpenAI API Key',
-            icon: <KeyOutlined/>,
-            onClick: () => { setIsApiKeyModalVisible(true) },
-        },
         {
             key: 'import',
             label: 'Import DB',
@@ -340,6 +323,12 @@ export const ImportButton = (props: ImportButtonProps) => {
             icon: <GoogleDriveIcon menuItem/>,
             disabled: isDriveSyncing || !isGoogleDriveConfigured,
             onClick: handleDriveMenuClick,
+        },
+        {
+            key: 'ai-provider',
+            label: 'AI provider',
+            icon: <KeyOutlined/>,
+            onClick: () => { setIsAiModalVisible(true) },
         },
         {
             type: 'divider',
@@ -392,13 +381,16 @@ export const ImportButton = (props: ImportButtonProps) => {
                 </Dropdown>
             </div>
             <Modal
-                title='Update OpenAI API Key'
-                open={isApiKeyModalVisible}
-                onCancel={() => { setIsApiKeyModalVisible(false) }}
-                destroyOnHidden
+                title='AI provider'
+                open={isAiModalVisible}
+                onCancel={() => { setIsAiModalVisible(false) }}
                 footer={null}
+                destroyOnHidden
             >
-                <ApiKeyInput onSaved={() => { setIsApiKeyModalVisible(false) }}/>
+                <ApiKeyInput
+                    className='!p-0 !border-0'
+                    onSaved={() => { setIsAiModalVisible(false) }}
+                />
             </Modal>
             <Modal
                 title='Google Drive'
@@ -504,7 +496,7 @@ export const ImportButton = (props: ImportButtonProps) => {
                     onChange={(e) => { setPreserveToken(e.target.checked) }}
                     style={{ marginTop: '16px' }}
                 >
-                    Preserve OpenAI API token
+                    Preserve AI API keys
                 </Checkbox>
             </Modal>
             <Modal

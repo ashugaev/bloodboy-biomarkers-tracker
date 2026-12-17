@@ -31,6 +31,7 @@ const GOOGLE_IDENTITY_SCRIPT_SRC = 'https://accounts.google.com/gsi/client'
 const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const DRIVE_API_BASE_URL = 'https://www.googleapis.com/drive/v3'
 const DRIVE_UPLOAD_BASE_URL = 'https://www.googleapis.com/upload/drive/v3'
+const MULTIPART_UPLOAD_LIMIT_BYTES = 5_000_000
 const BACKUP_ROOT_FOLDER_NAME = 'Bloodboy Backups'
 const LATEST_FOLDER_NAME = 'latest'
 const HISTORY_FOLDER_NAME = 'history'
@@ -395,7 +396,7 @@ const createMultipartBody = (
     }
 }
 
-const uploadMultipartFile = async (
+const uploadDriveFile = async (
     accessToken: string,
     method: 'POST' | 'PATCH',
     path: string,
@@ -403,14 +404,47 @@ const uploadMultipartFile = async (
     blob: Blob,
 ): Promise<GoogleDriveFile> => {
     const { body, contentType } = createMultipartBody(metadata, blob)
+    const resumable = body.size > MULTIPART_UPLOAD_LIMIT_BYTES
     const searchParams = new URLSearchParams({
-        uploadType: 'multipart',
+        uploadType: resumable ? 'resumable' : 'multipart',
         fields: 'id,name,webViewLink',
     })
+    const url = `${DRIVE_UPLOAD_BASE_URL}${path}?${searchParams.toString()}`
+    // Keep file updates on POST for browsers that cannot send upload PATCH requests.
+    const updateHeaders = method === 'PATCH' ? { 'X-HTTP-Method-Override': 'PATCH' } : undefined
 
-    const response = await requestDrive(`${DRIVE_UPLOAD_BASE_URL}${path}?${searchParams.toString()}`, accessToken, {
-        method,
+    if (resumable) {
+        const session = await requestDrive(url, accessToken, {
+            method: 'POST',
+            headers: {
+                ...updateHeaders,
+                'Content-Type': 'application/json; charset=UTF-8',
+                'X-Upload-Content-Type': 'application/json',
+                'X-Upload-Content-Length': String(blob.size),
+            },
+            body: JSON.stringify(metadata),
+        })
+        const location = session.headers.get('Location')
+        if (!location) {
+            throw new GoogleDriveBackupError('Google Drive did not return a resumable upload URL.')
+        }
+
+        const uploadUrl = new URL(location, url)
+        if (uploadUrl.origin !== new URL(DRIVE_UPLOAD_BASE_URL).origin) {
+            throw new GoogleDriveBackupError('Google Drive returned an unexpected upload origin.')
+        }
+        const response = await requestDrive(uploadUrl.href, accessToken, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: blob,
+        })
+        return await response.json() as GoogleDriveFile
+    }
+
+    const response = await requestDrive(url, accessToken, {
+        method: 'POST',
         headers: {
+            ...updateHeaders,
             'Content-Type': contentType,
         },
         body,
@@ -465,14 +499,14 @@ const syncProfilesWithGoogleDrive = async (accessToken: string) => {
     const profilesBlob = new Blob([toCanonicalProfileSnapshot(merged)], { type: 'application/json' })
 
     if (remoteFile) {
-        await uploadMultipartFile(accessToken, 'PATCH', `/files/${remoteFile.id}`, {
+        await uploadDriveFile(accessToken, 'PATCH', `/files/${remoteFile.id}`, {
             name: PROFILES_FILE_NAME,
             mimeType: 'application/json',
         }, profilesBlob)
         return
     }
 
-    await uploadMultipartFile(accessToken, 'POST', '/files', {
+    await uploadDriveFile(accessToken, 'POST', '/files', {
         name: PROFILES_FILE_NAME,
         mimeType: 'application/json',
         parents: [rootFolder.id],
@@ -520,7 +554,7 @@ const uploadBackupFiles = async (
 ): Promise<GoogleDriveBackupResult> => {
     const structure = await ensureBackupStructure(accessToken, exportedAt)
     const historyFileName = `bloodboy_db_backup_${toBackupTimestamp(exportedAt)}.json`
-    const historyFile = await uploadMultipartFile(
+    const historyFile = await uploadDriveFile(
         accessToken,
         'POST',
         '/files',
@@ -541,7 +575,7 @@ const uploadBackupFiles = async (
 
     if (structure.latestFileId) {
         try {
-            latestFile = await uploadMultipartFile(
+            latestFile = await uploadDriveFile(
                 accessToken,
                 'PATCH',
                 `/files/${structure.latestFileId}`,
@@ -555,10 +589,10 @@ const uploadBackupFiles = async (
             if (!(error instanceof GoogleDriveBackupError) || error.status !== 404) {
                 throw error
             }
-            latestFile = await uploadMultipartFile(accessToken, 'POST', '/files', latestMetadata, backupBlob)
+            latestFile = await uploadDriveFile(accessToken, 'POST', '/files', latestMetadata, backupBlob)
         }
     } else {
-        latestFile = await uploadMultipartFile(accessToken, 'POST', '/files', latestMetadata, backupBlob)
+        latestFile = await uploadDriveFile(accessToken, 'POST', '/files', latestMetadata, backupBlob)
     }
 
     const profile = getLoadedProfile()
@@ -593,7 +627,7 @@ const uploadBackupFiles = async (
         parents: [structure.rootFolderId],
     }
     const manifestFile = structure.manifestFileId
-        ? await uploadMultipartFile(
+        ? await uploadDriveFile(
             accessToken,
             'PATCH',
             `/files/${structure.manifestFileId}`,
@@ -603,7 +637,7 @@ const uploadBackupFiles = async (
             },
             manifestBlob,
         )
-        : await uploadMultipartFile(accessToken, 'POST', '/files', manifestMetadata, manifestBlob)
+        : await uploadDriveFile(accessToken, 'POST', '/files', manifestMetadata, manifestBlob)
 
     return {
         exportedAt,
@@ -876,7 +910,7 @@ const saveConflictSnapshot = async (
     const structure = await ensureBackupStructure(accessToken, exportedAt)
     const fileName = `bloodboy_db_backup_${toBackupTimestamp(exportedAt)}_conflict_this_device.json`
 
-    await uploadMultipartFile(accessToken, 'POST', '/files', {
+    await uploadDriveFile(accessToken, 'POST', '/files', {
         name: fileName,
         mimeType: 'application/json',
         parents: [structure.monthFolderId],

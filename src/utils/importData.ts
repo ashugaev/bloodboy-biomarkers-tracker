@@ -1,13 +1,15 @@
 import { message } from 'antd'
 import { Dexie } from 'dexie'
-import { importInto } from 'dexie-export-import'
+import { DexieExportJsonMeta, importInto } from 'dexie-export-import'
 import { v4 as uuidv4 } from 'uuid'
 
 import { config } from '@/config'
-import { MAIN_SETTINGS_ID } from '@/constants'
-import { GoogleDriveBackupSettings } from '@/db/models/appSettings'
+import { DB_NAME, MAIN_SETTINGS_ID } from '@/constants'
+import { AI_API_KEY_FIELDS, AppSettings, GoogleDriveBackupSettings } from '@/db/models/appSettings'
 // eslint-disable-next-line no-restricted-imports
-import { BloodTestDatabase, db, setIsImporting } from '@/db/services/db.service'
+import { BloodTestDatabase, db, getIsImporting, setIsImporting } from '@/db/services/db.service'
+
+import { getAiKeysToPreserve } from './preservedAiKeys'
 
 interface ImportDatabaseBackupOptions {
     reload?: boolean
@@ -18,33 +20,42 @@ interface ImportDatabaseBackupOptions {
     afterImport?: () => Promise<void>
 }
 
-interface BackupStructure {
-    data?: {
-        databaseVersion?: number
-        tables?: Array<{ name: string, schema: string, rowCount: number }>
-        data?: Array<{ tableName: string, rows: unknown[] }>
+interface DatabaseBackup extends DexieExportJsonMeta {
+    data: DexieExportJsonMeta['data'] & {
+        data: Array<{ tableName: string, inbound: boolean, rows: unknown[] }>
     }
 }
 
-export const prepareDatabaseBackup = async (file: Blob) => {
-    const backup = JSON.parse(await file.text()) as BackupStructure | null
-    const { databaseVersion: version, tables, data } = backup?.data ?? {}
-    const staging = new BloodTestDatabase(`bloodboy-restore-${uuidv4()}`)
-
-    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > staging.verno) {
-        throw new Error('Unsupported database backup version')
+const readDatabaseBackup = async (file: Blob) => {
+    const backup = JSON.parse(await file.text()) as DatabaseBackup | null
+    const data = backup?.data
+    if (backup?.formatName !== 'dexie' || backup.formatVersion !== 1 ||
+        data?.databaseName !== DB_NAME || !Number.isInteger(data.databaseVersion) ||
+        data.databaseVersion < 1 || data.databaseVersion > db.verno ||
+        !Array.isArray(data.tables) || !Array.isArray(data.data)) {
+        throw new Error('Invalid or unsupported Bloodboy backup')
     }
 
-    if (!Array.isArray(tables) || !Array.isArray(data) ||
-        tables.length === 0 || tables.length !== data.length ||
-        new Set(tables.map(table => table?.name)).size !== tables.length ||
-        tables.some(table => {
-            const content = data.filter(item => item?.tableName === table?.name)
-            return typeof table?.name !== 'string' || typeof table.schema !== 'string' ||
-                content.length !== 1 || !Array.isArray(content[0].rows) || content[0].rows.length !== table.rowCount
+    const tables = new Map(data.data.map(table => [table.tableName, table]))
+    if (tables.size !== data.data.length || tables.size !== data.tables.length ||
+        new Set(data.tables.map(table => table.name)).size !== tables.size ||
+        !['users', 'uploadedFiles', 'biomarkerRecords', 'biomarkerConfigs', 'appSettings'].every(name => tables.has(name)) ||
+        (data.databaseVersion === db.verno && !db.tables.every(table => tables.has(table.name))) ||
+        data.tables.some(({ name, rowCount }) => {
+            const table = tables.get(name)
+            return !table?.inbound || !Array.isArray(table.rows) || table.rows.length !== rowCount
         })) {
-        throw new Error('Incomplete database backup')
+        throw new Error('Incomplete Bloodboy backup')
     }
+
+    return backup
+}
+
+export const prepareDatabaseBackup = async (file: Blob) => {
+    const backup = await readDatabaseBackup(file)
+    const version = backup.data.databaseVersion
+    const staging = new BloodTestDatabase(`bloodboy-restore-${uuidv4()}`)
+    const emptyKeys = Object.fromEntries(Object.values(AI_API_KEY_FIELDS).map(field => [field, '']))
 
     try {
         await importInto(staging, file, {
@@ -52,6 +63,15 @@ export const prepareDatabaseBackup = async (file: Blob) => {
             acceptVersionDiff: true,
             acceptChangedPrimaryKey: version === 2,
             transform: (table, value: unknown) => {
+                if (table === 'appSettings') {
+                    return {
+                        value: {
+                            ...value as AppSettings,
+                            ...emptyKeys,
+                            openaiApiKeyBlock: undefined,
+                        },
+                    }
+                }
                 if (version === 2 && table === 'units') {
                     const unit = value as { ucumCode: string }
                     return {
@@ -84,6 +104,7 @@ export const restorePreparedBackup = async (
         afterImport,
     } = options
 
+    if (getIsImporting()) throw new Error('A database import is already in progress')
     setIsImporting(true)
     try {
         await database.transaction('rw', database.tables, async () => {
@@ -97,14 +118,12 @@ export const restorePreparedBackup = async (
                 await table.bulkAdd(rows)
             }
 
-            if (Boolean(currentSettings?.openaiApiKey) || preservedDrive !== undefined) {
+            const keysToPreserve = getAiKeysToPreserve(currentSettings)
+            if (keysToPreserve != null || preservedDrive !== undefined) {
                 const imported = await database.appSettings.limit(1).first()
                 const now = new Date()
                 const preserved = {
-                    ...(currentSettings?.openaiApiKey ? {
-                        openaiApiKey: currentSettings.openaiApiKey,
-                        openaiApiKeyBlock: currentSettings.openaiApiKeyBlock,
-                    } : {}),
+                    ...keysToPreserve,
                     ...(preservedDrive ? { googleDriveBackup: preservedDrive } : {}),
                     updatedAt: now,
                 }

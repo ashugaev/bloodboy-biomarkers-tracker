@@ -287,6 +287,56 @@ describe('google drive backup service', () => {
         })
     })
 
+    it('uploads large history and latest backups through resumable sessions', async () => {
+        const blob = new Blob([new Uint8Array(6_000_000)])
+        const { createDatabaseBackupBlob } = await import('@/utils/exportData')
+        vi.mocked(createDatabaseBackupBlob).mockResolvedValue(blob)
+        vi.spyOn(window.localStorage, 'getItem').mockReturnValue(JSON.stringify({
+            accessToken: 'test-token',
+            expiresAt: Date.now() + 3600_000,
+        }))
+        const sessionMethods: string[] = []
+        const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/files?upload_id=test'
+        const fetch = vi.fn((url: string, init?: RequestInit) => {
+            const requestUrl = new URL(url)
+            if (!init?.method) {
+                return Promise.resolve(Response.json({
+                    files: [{
+                        id: 'existing',
+                        name: 'existing',
+                    }],
+                }))
+            }
+            if (requestUrl.searchParams.get('uploadType') === 'resumable') {
+                expect(init.method).toBe('POST')
+                const headers = new Headers(init.headers)
+                sessionMethods.push(headers.get('X-HTTP-Method-Override') ?? init.method)
+                expect(init.headers).toMatchObject({ 'X-Upload-Content-Length': String(blob.size) })
+                return Promise.resolve(new Response(null, { headers: { Location: sessionUrl } }))
+            }
+            if (url === sessionUrl) {
+                expect(init.method).toBe('PUT')
+                expect(init.body).toBe(blob)
+            } else {
+                expect(requestUrl.searchParams.get('uploadType')).toBe('multipart')
+                expect(init.method).toBe('POST')
+                expect(init.headers).toMatchObject({ 'X-HTTP-Method-Override': 'PATCH' })
+            }
+            return Promise.resolve(Response.json({
+                id: 'existing',
+                name: 'existing',
+            }))
+        })
+        vi.stubGlobal('fetch', fetch)
+
+        const { backupDatabaseToGoogleDrive } = await import('./googleDriveBackup.service')
+        await expect(backupDatabaseToGoogleDrive({ interactive: false })).resolves.toMatchObject({
+            latestFileId: 'existing',
+        })
+        expect(sessionMethods).toEqual(['POST', 'PATCH'])
+        expect(fetch.mock.calls.filter(([url]) => url === sessionUrl)).toHaveLength(2)
+    })
+
     it.each([
         ['popup_failed_to_open', 'Allow pop-ups'],
         ['popup_closed', 'Google sign-in was closed'],
