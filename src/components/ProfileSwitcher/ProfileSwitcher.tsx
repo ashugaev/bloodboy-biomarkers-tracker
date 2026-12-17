@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import {
-    DeleteOutlined,
     DownloadOutlined,
     DownOutlined,
-    EditOutlined,
     PlusOutlined,
     SettingOutlined,
-    SwapOutlined,
 } from '@ant-design/icons'
 import { Button, Checkbox, Dropdown, Input, MenuProps, Modal, Tag, message } from 'antd'
 import { usePostHog } from 'posthog-js/react'
@@ -36,6 +33,7 @@ export const ProfileSwitcher = (props: ProfileSwitcherProps) => {
     const [registry, setRegistry] = useState(readProfileRegistry)
     const [loadedProfile, setLoadedProfile] = useState(getLoadedProfile)
     const [isModalVisible, setIsModalVisible] = useState(false)
+    const [showCreate, setShowCreate] = useState(false)
     const [newProfileName, setNewProfileName] = useState('')
     const [copySettings, setCopySettings] = useState(true)
     const [editingProfileId, setEditingProfileId] = useState<string | null>(null)
@@ -44,6 +42,7 @@ export const ProfileSwitcher = (props: ProfileSwitcherProps) => {
     const [isBackupDownloaded, setIsBackupDownloaded] = useState(false)
     const [busyProfileId, setBusyProfileId] = useState<string | null>(null)
 
+    const actionsDisabled = !!busyProfileId || !!editingProfileId || !!deletingProfileId
     const newProfileNameError = newProfileName ? validateProfileName(newProfileName) : null
     const editingNameError = editingProfileId ? validateProfileName(editingName, editingProfileId) : null
 
@@ -167,7 +166,15 @@ export const ProfileSwitcher = (props: ProfileSwitcherProps) => {
         }
     }
 
+    const resetCreate = () => {
+        setShowCreate(false)
+        setNewProfileName('')
+        setCopySettings(true)
+    }
+
     const handleModalClose = () => {
+        if (busyProfileId) return
+        resetCreate()
         setIsModalVisible(false)
         setDeletingProfileId(null)
         setEditingProfileId(null)
@@ -219,144 +226,170 @@ export const ProfileSwitcher = (props: ProfileSwitcherProps) => {
                 </Button>
             </Dropdown>
             <Modal
-                title='Profiles'
+                title={showCreate ? 'Add profile' : 'Manage profiles'}
+                width={440}
                 open={isModalVisible}
                 onCancel={handleModalClose}
                 footer={null}
             >
-                <p className='mb-3'>Each profile keeps its own data, settings and backups.</p>
-                <div className='flex flex-col gap-2 mb-4'>
-                    {registry.profiles.map(profile => {
-                        const isLoaded = profile.id === loadedProfile.id
-                        const isEditing = editingProfileId === profile.id
-                        const isDeleting = deletingProfileId === profile.id
-                        const isBusy = busyProfileId === profile.id
+                {showCreate ? (
+                    <div className='flex flex-col gap-2'>
+                        <Input
+                            autoFocus
+                            aria-label='New profile name'
+                            placeholder='New profile name'
+                            value={newProfileName}
+                            maxLength={60}
+                            status={newProfileNameError ? 'error' : undefined}
+                            onChange={(event) => { setNewProfileName(event.target.value) }}
+                            onPressEnter={() => { void handleCreate() }}
+                        />
+                        {newProfileNameError && (
+                            <span className='text-xs' style={{ color: COLORS.ERROR }}>{newProfileNameError}</span>
+                        )}
+                        <Checkbox
+                            checked={copySettings}
+                            onChange={(event) => { setCopySettings(event.target.checked) }}
+                        >
+                            Copy the OpenAI API key from {loadedProfile.name}
+                        </Checkbox>
+                        <Button
+                            type='primary'
+                            disabled={!newProfileName.trim() || !!newProfileNameError}
+                            onClick={() => { void handleCreate() }}
+                        >
+                            Create and switch
+                        </Button>
+                        <Button onClick={resetCreate}>Cancel</Button>
+                    </div>
+                ) : (
+                    <>
+                        <p className='mb-3 text-sm text-gray-500'>
+                            Connect Google Drive once for all profiles. Each profile has its own data and backup history.
+                        </p>
+                        <div className='flex flex-col divide-y divide-gray-100'>
+                            {registry.profiles.map(profile => {
+                                const isLoaded = profile.id === loadedProfile.id
+                                const isEditing = editingProfileId === profile.id
+                                const isDeleting = deletingProfileId === profile.id
+                                const isBusy = busyProfileId === profile.id
 
-                        return (
-                            <div key={profile.id} className='flex flex-col gap-1'>
-                                <div className='flex items-center justify-between gap-2'>
-                                    {isEditing ? (
-                                        <Input
-                                            size='small'
-                                            value={editingName}
-                                            autoFocus
-                                            maxLength={60}
-                                            status={editingNameError ? 'error' : undefined}
-                                            onChange={(event) => { setEditingName(event.target.value) }}
-                                            onPressEnter={() => { handleRename(profile.id) }}
-                                        />
-                                    ) : (
-                                        <span className='truncate'>
-                                            {profile.name}
-                                            {isLoaded && <Tag className='ml-2'>current</Tag>}
-                                        </span>
-                                    )}
-                                    <div className='flex shrink-0 gap-1'>
-                                        {isEditing ? (
-                                            <>
+                                return (
+                                    <div key={profile.id} className='flex flex-col gap-1 py-2'>
+                                        <div className='flex flex-wrap items-center justify-between gap-2'>
+                                            {isEditing ? (
+                                                <Input
+                                                    size='small'
+                                                    className='min-w-0 flex-1'
+                                                    value={editingName}
+                                                    autoFocus
+                                                    maxLength={60}
+                                                    status={editingNameError ? 'error' : undefined}
+                                                    onChange={(event) => { setEditingName(event.target.value) }}
+                                                    onPressEnter={() => { handleRename(profile.id) }}
+                                                />
+                                            ) : (
+                                                <span className='min-w-0 break-all font-medium'>
+                                                    {profile.name}
+                                                    {isLoaded && <Tag className='ml-2'>Current</Tag>}
+                                                </span>
+                                            )}
+                                            <div className='ml-auto flex shrink-0 gap-1'>
+                                                {isEditing ? (
+                                                    <>
+                                                        <Button
+                                                            size='small'
+                                                            type='primary'
+                                                            disabled={!!editingNameError}
+                                                            onClick={() => { handleRename(profile.id) }}
+                                                        >
+                                                            Save
+                                                        </Button>
+                                                        <Button size='small' onClick={handleRenameCancel}>
+                                                            Cancel
+                                                        </Button>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        {!isLoaded && (
+                                                            <Button size='small' type='link' disabled={actionsDisabled} onClick={() => { handleSwitch(profile.id) }}>
+                                                                Switch
+                                                            </Button>
+                                                        )}
+                                                        <Button
+                                                            size='small'
+                                                            type='text'
+                                                            disabled={actionsDisabled}
+                                                            aria-label={`Rename ${profile.name}`}
+                                                            onClick={() => { handleRenameStart(profile.id, profile.name) }}
+                                                        >
+                                                            Rename
+                                                        </Button>
+                                                        {!isLoaded && profile.id !== DEFAULT_PROFILE_ID && (
+                                                            <Button
+                                                                size='small'
+                                                                danger
+                                                                type='text'
+                                                                disabled={actionsDisabled}
+                                                                aria-label={`Delete ${profile.name}`}
+                                                                onClick={() => { handleDeleteStart(profile.id) }}
+                                                            >
+                                                                Delete
+                                                            </Button>
+                                                        )}
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {isEditing && editingNameError && (
+                                            <span className='text-xs' style={{ color: COLORS.ERROR }}>{editingNameError}</span>
+                                        )}
+                                        {isDeleting && (
+                                            <div className='flex flex-wrap items-center gap-2 rounded border p-2' style={{ borderColor: COLORS.ERROR }}>
+                                                <span className='text-sm'>
+                                                    {isBackupDownloaded
+                                                        ? 'Make sure the backup file is saved, then delete.'
+                                                        : 'Download a backup of this profile first.'}
+                                                </span>
                                                 <Button
                                                     size='small'
-                                                    type='primary'
-                                                    disabled={!!editingNameError}
-                                                    onClick={() => { handleRename(profile.id) }}
+                                                    icon={<DownloadOutlined/>}
+                                                    disabled={isBusy}
+                                                    loading={isBusy && !isBackupDownloaded}
+                                                    onClick={() => { void handleBackupDownload(profile.id) }}
                                                 >
-                                                    Save
+                                                    {isBackupDownloaded ? 'Download again' : 'Download backup'}
                                                 </Button>
-                                                <Button size='small' onClick={handleRenameCancel}>
+                                                <Button
+                                                    size='small'
+                                                    danger
+                                                    type='primary'
+                                                    disabled={!isBackupDownloaded || isBusy}
+                                                    loading={isBusy && isBackupDownloaded}
+                                                    onClick={() => { void handleDelete(profile.id) }}
+                                                >
+                                                    Backup saved, delete
+                                                </Button>
+                                                <Button size='small' disabled={isBusy} onClick={handleDeleteCancel}>
                                                     Cancel
                                                 </Button>
-                                            </>
-                                        ) : (
-                                            <>
-                                                {!isLoaded && (
-                                                    <Button size='small' icon={<SwapOutlined/>} onClick={() => { handleSwitch(profile.id) }}>
-                                                        Switch
-                                                    </Button>
-                                                )}
-                                                <Button
-                                                    size='small'
-                                                    icon={<EditOutlined/>}
-                                                    aria-label={`Rename ${profile.name}`}
-                                                    onClick={() => { handleRenameStart(profile.id, profile.name) }}
-                                                />
-                                                {!isLoaded && profile.id !== DEFAULT_PROFILE_ID && (
-                                                    <Button
-                                                        size='small'
-                                                        danger
-                                                        icon={<DeleteOutlined/>}
-                                                        aria-label={`Delete ${profile.name}`}
-                                                        disabled={isDeleting}
-                                                        onClick={() => { handleDeleteStart(profile.id) }}
-                                                    />
-                                                )}
-                                            </>
+                                            </div>
                                         )}
                                     </div>
-                                </div>
-                                {isEditing && editingNameError && (
-                                    <span className='text-xs' style={{ color: COLORS.ERROR }}>{editingNameError}</span>
-                                )}
-                                {isDeleting && (
-                                    <div className='flex flex-wrap items-center gap-2 rounded border p-2' style={{ borderColor: COLORS.ERROR }}>
-                                        <span className='text-sm'>
-                                            {isBackupDownloaded
-                                                ? 'Make sure the backup file is saved, then delete.'
-                                                : 'Download a backup of this profile first.'}
-                                        </span>
-                                        <Button
-                                            size='small'
-                                            icon={<DownloadOutlined/>}
-                                            loading={isBusy && !isBackupDownloaded}
-                                            onClick={() => { void handleBackupDownload(profile.id) }}
-                                        >
-                                            {isBackupDownloaded ? 'Download again' : 'Download backup'}
-                                        </Button>
-                                        <Button
-                                            size='small'
-                                            danger
-                                            type='primary'
-                                            disabled={!isBackupDownloaded}
-                                            loading={isBusy && isBackupDownloaded}
-                                            onClick={() => { void handleDelete(profile.id) }}
-                                        >
-                                            Backup saved, delete
-                                        </Button>
-                                        <Button size='small' onClick={handleDeleteCancel}>
-                                            Cancel
-                                        </Button>
-                                    </div>
-                                )}
-                            </div>
-                        )
-                    })}
-                </div>
-                <div className='flex flex-col gap-2'>
-                    <Input
-                        placeholder='New profile name'
-                        value={newProfileName}
-                        maxLength={60}
-                        status={newProfileNameError ? 'error' : undefined}
-                        onChange={(event) => { setNewProfileName(event.target.value) }}
-                        onPressEnter={() => { void handleCreate() }}
-                    />
-                    {newProfileNameError && (
-                        <span className='text-xs' style={{ color: COLORS.ERROR }}>{newProfileNameError}</span>
-                    )}
-                    <Checkbox
-                        checked={copySettings}
-                        onChange={(event) => { setCopySettings(event.target.checked) }}
-                    >
-                        Copy OpenAI API key
-                    </Checkbox>
-                    <Button
-                        type='primary'
-                        icon={<PlusOutlined/>}
-                        disabled={!newProfileName.trim() || !!newProfileNameError}
-                        onClick={() => { void handleCreate() }}
-                    >
-                        Create and switch
-                    </Button>
-                </div>
+                                )
+                            })}
+                        </div>
+                        <Button
+                            block
+                            className='mt-4'
+                            icon={<PlusOutlined/>}
+                            disabled={actionsDisabled}
+                            onClick={() => { setShowCreate(true) }}
+                        >
+                            Add profile
+                        </Button>
+                    </>
+                )}
             </Modal>
         </>
     )
