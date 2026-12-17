@@ -106,6 +106,45 @@ describe('google drive backup service', () => {
         })
     })
 
+    it('uploads large history and latest backups through resumable sessions', async () => {
+        const blob = new Blob([new Uint8Array(6_000_000)])
+        const { createDatabaseBackupBlob } = await import('@/utils/exportData')
+        vi.mocked(createDatabaseBackupBlob).mockResolvedValue(blob)
+        vi.mocked(window.localStorage.getItem).mockReturnValue(JSON.stringify({
+            accessToken: 'test-token',
+            expiresAt: Date.now() + 3600_000,
+        }))
+        const sessionMethods: string[] = []
+        const sessionUrl = 'https://www.googleapis.com/upload/drive/v3/files?upload_id=test'
+        const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+            const requestUrl = new URL(url)
+            if (!init?.method) {
+                return Response.json({ files: [{ id: 'existing', name: 'existing' }] })
+            }
+            if (requestUrl.searchParams.get('uploadType') === 'resumable') {
+                sessionMethods.push(init.method)
+                expect(init.headers).toMatchObject({ 'X-Upload-Content-Length': String(blob.size) })
+                return new Response(null, { headers: { Location: sessionUrl } })
+            }
+            if (url === sessionUrl) {
+                expect(init.method).toBe('PUT')
+                expect(init.body).toBe(blob)
+            } else {
+                expect(requestUrl.searchParams.get('uploadType')).toBe('multipart')
+                expect(init.method).toBe('PATCH')
+            }
+            return Response.json({ id: 'existing', name: 'existing' })
+        })
+        vi.stubGlobal('fetch', fetch)
+
+        const { backupDatabaseToGoogleDrive } = await import('./googleDriveBackup.service')
+        await expect(backupDatabaseToGoogleDrive({ interactive: false })).resolves.toMatchObject({
+            latestFileId: 'existing',
+        })
+        expect(sessionMethods).toEqual(['POST', 'PATCH'])
+        expect(fetch.mock.calls.filter(([url]) => url === sessionUrl)).toHaveLength(2)
+    })
+
     it.each([
         ['popup_failed_to_open', 'Allow pop-ups'],
         ['popup_closed', 'Google sign-in was closed'],
